@@ -35,7 +35,7 @@ export function ToastBanner({
     <div
       role="status"
       aria-live="polite"
-      className="no-print fixed bottom-5 right-5 z-50 max-w-md"
+      className="no-print fixed bottom-20 lg:bottom-5 inset-x-4 sm:inset-x-auto sm:right-5 z-50 sm:max-w-md"
     >
       <div
         className={`flex items-center gap-gutter-sm px-gutter-lg py-gutter-md rounded-lg border shadow-[0_12px_32px_rgba(15,23,42,0.08)] ${styles}`}

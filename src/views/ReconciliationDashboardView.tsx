@@ -181,7 +181,7 @@ export function ReconciliationDashboardView({
           </h1>
         </div>
 
-        <div className="no-print flex flex-wrap items-center gap-gutter-sm shrink-0">
+        <div className="no-print flex flex-wrap items-center gap-gutter-sm w-full lg:w-auto shrink-0">
           <select
             aria-label="Select audit period"
             value={activeBatch.id}
@@ -189,7 +189,7 @@ export function ReconciliationDashboardView({
               setFilter('all');
               onSelectBatch(e.target.value);
             }}
-            className="rounded-sm border border-light-outline-variant bg-light-surface px-gutter-md py-gutter-sm font-body text-body-sm text-light-on-surface focus:border-light-primary focus:outline-none focus:ring-1 focus:ring-light-primary"
+            className="w-full sm:w-auto rounded-sm border border-light-outline-variant bg-light-surface px-gutter-md py-gutter-sm font-body text-body-sm text-light-on-surface focus:border-light-primary focus:outline-none focus:ring-1 focus:ring-light-primary"
           >
             {batches.map((b) => (
               <option key={b.id} value={b.id}>
@@ -201,7 +201,7 @@ export function ReconciliationDashboardView({
           <button
             type="button"
             onClick={handleExportCsv}
-            className="inline-flex items-center justify-center gap-gutter-xs px-gutter-md py-gutter-sm rounded-sm bg-light-surface text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container-low transition-colors duration-120 ease-out"
+            className="flex-1 sm:flex-none inline-flex items-center justify-center gap-gutter-xs px-gutter-md py-gutter-sm rounded-sm bg-light-surface text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container-low transition-colors duration-120 ease-out whitespace-nowrap"
           >
             <span
               className="material-symbols-outlined text-title-md"
@@ -215,7 +215,7 @@ export function ReconciliationDashboardView({
           <button
             type="button"
             onClick={handlePrintPdf}
-            className="inline-flex items-center justify-center gap-gutter-xs px-gutter-md py-gutter-sm rounded-sm bg-light-surface text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container-low transition-colors duration-120 ease-out"
+            className="flex-1 sm:flex-none inline-flex items-center justify-center gap-gutter-xs px-gutter-md py-gutter-sm rounded-sm bg-light-surface text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container-low transition-colors duration-120 ease-out whitespace-nowrap"
           >
             <span
               className="material-symbols-outlined text-title-md"
@@ -229,7 +229,7 @@ export function ReconciliationDashboardView({
           <button
             type="button"
             onClick={onRerunAudit}
-            className="inline-flex items-center justify-center gap-gutter-xs px-gutter-lg py-gutter-sm rounded-sm bg-light-primary text-light-on-primary border border-light-primary hover:bg-light-on-primary-container transition-colors duration-120 ease-out"
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-gutter-xs px-gutter-lg py-gutter-sm rounded-sm bg-light-primary text-light-on-primary border border-light-primary hover:bg-light-on-primary-container transition-colors duration-120 ease-out whitespace-nowrap"
           >
             <span
               className="material-symbols-outlined text-title-md"
@@ -247,7 +247,7 @@ export function ReconciliationDashboardView({
         aria-label="Batch reconciliation KPIs"
         className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-gutter-lg items-stretch"
       >
-        <article className="h-full bg-light-surface border border-light-outline-variant rounded-lg p-gutter-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex flex-col gap-gutter-xs">
+        <article className="h-full bg-light-surface border border-light-outline-variant rounded-lg p-gutter-lg sm:p-gutter-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex flex-col gap-gutter-xs">
           <span className="font-label text-label-md text-light-on-surface-variant">
             Total Processed
           </span>
@@ -259,7 +259,7 @@ export function ReconciliationDashboardView({
           </span>
         </article>
 
-        <article className="h-full bg-light-surface border border-light-outline-variant rounded-lg p-gutter-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex flex-col gap-gutter-xs">
+        <article className="h-full bg-light-surface border border-light-outline-variant rounded-lg p-gutter-lg sm:p-gutter-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex flex-col gap-gutter-xs">
           <span className="font-label text-label-md text-light-on-surface-variant">
             Fully Reconciled
           </span>
@@ -271,7 +271,7 @@ export function ReconciliationDashboardView({
           </span>
         </article>
 
-        <article className="h-full bg-light-surface border border-light-outline-variant rounded-lg p-gutter-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex flex-col gap-gutter-xs">
+        <article className="h-full bg-light-surface border border-light-outline-variant rounded-lg p-gutter-lg sm:p-gutter-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex flex-col gap-gutter-xs">
           <span className="font-label text-label-md text-light-on-surface-variant">
             Unmatched / Discrepancies
           </span>
@@ -283,7 +283,7 @@ export function ReconciliationDashboardView({
           </span>
         </article>
 
-        <article className="h-full bg-light-surface border border-light-outline-variant rounded-lg p-gutter-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex flex-col gap-gutter-xs">
+        <article className="h-full bg-light-surface border border-light-outline-variant rounded-lg p-gutter-lg sm:p-gutter-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex flex-col gap-gutter-xs">
           <span className="font-label text-label-md text-light-on-surface-variant">
             Fee Discrepancies
           </span>
@@ -338,9 +338,9 @@ export function ReconciliationDashboardView({
             </span>
           </div>
         </div>
-        <span className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full bg-light-surface-container text-light-on-surface-variant border border-light-outline-variant shrink-0 tabular-nums">
+        <span className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full bg-light-surface-container text-light-on-surface-variant border border-light-outline-variant max-w-full lg:shrink-0 tabular-nums">
           <span
-            className="material-symbols-outlined text-title-md"
+            className="material-symbols-outlined text-title-md shrink-0"
             aria-hidden="true"
           >
             tune
@@ -362,7 +362,7 @@ export function ReconciliationDashboardView({
             <div
               role="tablist"
               aria-label="Exception category filter"
-              className="no-print inline-flex flex-wrap items-center gap-gutter-xs p-gutter-xs bg-light-surface-container rounded border border-light-outline-variant"
+              className="no-print flex flex-nowrap overflow-x-auto no-scrollbar max-w-full items-center gap-gutter-xs p-gutter-xs bg-light-surface-container rounded border border-light-outline-variant"
             >
               {[
                 { id: 'all' as const, label: `All (${counts.all})` },
@@ -381,7 +381,7 @@ export function ReconciliationDashboardView({
                     role="tab"
                     aria-selected={active}
                     onClick={() => setFilter(tab.id)}
-                    className={`px-gutter-sm py-gutter-xs rounded-sm font-label text-label-sm transition-colors duration-120 ease-out ${
+                    className={`px-gutter-sm py-gutter-xs rounded-sm font-label text-label-sm whitespace-nowrap shrink-0 transition-colors duration-120 ease-out ${
                       active
                         ? 'bg-light-surface text-light-on-surface shadow-xs'
                         : 'text-light-on-surface-variant hover:text-light-on-surface'
@@ -408,36 +408,36 @@ export function ReconciliationDashboardView({
                 </p>
               </div>
             ) : (
-              <table className="w-full text-left border-collapse">
+              <table className="w-full min-w-[560px] text-left border-collapse">
                 <thead className="bg-light-surface-container-low border-b border-light-outline-variant">
                   <tr>
                     <th
                       scope="col"
-                      className="px-gutter-lg py-gutter-md font-label text-label-md text-light-on-surface-variant"
+                      className="px-gutter-lg py-gutter-md font-label text-label-md text-light-on-surface-variant whitespace-nowrap"
                     >
                       Transaction ID
                     </th>
                     <th
                       scope="col"
-                      className="px-gutter-lg py-gutter-md font-label text-label-md text-light-on-surface-variant"
+                      className="px-gutter-lg py-gutter-md font-label text-label-md text-light-on-surface-variant whitespace-nowrap"
                     >
                       Channel
                     </th>
                     <th
                       scope="col"
-                      className="px-gutter-lg py-gutter-md font-label text-label-md text-light-on-surface-variant"
+                      className="px-gutter-lg py-gutter-md font-label text-label-md text-light-on-surface-variant whitespace-nowrap"
                     >
                       Issue Type
                     </th>
                     <th
                       scope="col"
-                      className="px-gutter-lg py-gutter-md font-label text-label-md text-light-on-surface-variant text-right"
+                      className="px-gutter-lg py-gutter-md font-label text-label-md text-light-on-surface-variant text-right whitespace-nowrap"
                     >
                       Delta
                     </th>
                     <th
                       scope="col"
-                      className="no-print px-gutter-lg py-gutter-md font-label text-label-md text-light-on-surface-variant text-right"
+                      className="no-print px-gutter-lg py-gutter-md font-label text-label-md text-light-on-surface-variant text-right whitespace-nowrap"
                     >
                       Action
                     </th>
@@ -501,7 +501,7 @@ export function ReconciliationDashboardView({
         {/* Right 1/3: AI Audit Insights Panel */}
         <aside
           aria-label="AI Audit Insights"
-          className="bg-light-surface border border-light-outline-variant rounded-lg p-gutter-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex flex-col gap-gutter-lg"
+          className="bg-light-surface border border-light-outline-variant rounded-lg p-gutter-lg sm:p-gutter-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex flex-col gap-gutter-lg"
         >
           <header className="flex items-center justify-between gap-gutter-sm">
             <div className="flex items-center gap-gutter-sm">

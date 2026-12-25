@@ -248,12 +248,12 @@ export function ExceptionsQueueView({
             potential duplicates with 3-way row inspection.
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-gutter-sm shrink-0">
+        <div className="flex flex-wrap items-center gap-gutter-sm w-full md:w-auto shrink-0">
           <select
             aria-label="Filter by batch"
             value={batchFilter}
             onChange={(e) => setBatchFilter(e.target.value)}
-            className="rounded-sm border border-light-outline-variant bg-light-surface px-gutter-md py-gutter-sm font-body text-body-sm text-light-on-surface focus:border-light-primary focus:outline-none focus:ring-1 focus:ring-light-primary"
+            className="w-full sm:w-auto rounded-sm border border-light-outline-variant bg-light-surface px-gutter-md py-gutter-sm font-body text-body-sm text-light-on-surface focus:border-light-primary focus:outline-none focus:ring-1 focus:ring-light-primary"
           >
             <option value="all">All Batches</option>
             {batches.map((b) => (
@@ -265,7 +265,7 @@ export function ExceptionsQueueView({
           <button
             type="button"
             onClick={handleExportCsv}
-            className="inline-flex items-center justify-center gap-gutter-xs px-gutter-lg py-gutter-sm rounded-sm bg-light-surface text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container-low transition-colors duration-120 ease-out"
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-gutter-xs px-gutter-lg py-gutter-sm rounded-sm bg-light-surface text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container-low transition-colors duration-120 ease-out whitespace-nowrap"
           >
             <span
               className="material-symbols-outlined text-title-md"
@@ -288,7 +288,7 @@ export function ExceptionsQueueView({
         <div
           role="tablist"
           aria-label="Exception queue filter"
-          className="inline-flex flex-wrap items-center gap-gutter-xs p-gutter-xs bg-light-surface-container rounded border border-light-outline-variant"
+          className="flex flex-nowrap overflow-x-auto no-scrollbar max-w-full items-center gap-gutter-xs p-gutter-xs bg-light-surface-container rounded border border-light-outline-variant"
         >
           {tabs.map((t) => {
             const active = tab === t.id;
@@ -299,7 +299,7 @@ export function ExceptionsQueueView({
                 role="tab"
                 aria-selected={active}
                 onClick={() => setTab(t.id)}
-                className={`px-gutter-md py-gutter-xs rounded-sm font-label text-label-md transition-colors duration-120 ease-out tabular-nums ${
+                className={`px-gutter-md py-gutter-xs rounded-sm font-label text-label-md whitespace-nowrap shrink-0 transition-colors duration-120 ease-out tabular-nums ${
                   active
                     ? 'bg-light-surface text-light-on-surface shadow-xs'
                     : 'text-light-on-surface-variant hover:text-light-on-surface'
@@ -333,24 +333,24 @@ export function ExceptionsQueueView({
             </div>
           ) : (
             <div className="overflow-x-auto max-h-[640px] overflow-y-auto">
-              <table className="w-full text-left border-collapse">
+              <table className="w-full min-w-[360px] text-left border-collapse">
                 <thead className="bg-light-surface-container-low border-b border-light-outline-variant sticky top-0">
                   <tr>
                     <th
                       scope="col"
-                      className="px-gutter-md py-gutter-md font-label text-label-md text-light-on-surface-variant"
+                      className="px-gutter-md py-gutter-md font-label text-label-md text-light-on-surface-variant whitespace-nowrap"
                     >
                       Reference
                     </th>
                     <th
                       scope="col"
-                      className="px-gutter-md py-gutter-md font-label text-label-md text-light-on-surface-variant"
+                      className="px-gutter-md py-gutter-md font-label text-label-md text-light-on-surface-variant whitespace-nowrap"
                     >
                       Category
                     </th>
                     <th
                       scope="col"
-                      className="px-gutter-md py-gutter-md font-label text-label-md text-light-on-surface-variant text-right"
+                      className="px-gutter-md py-gutter-md font-label text-label-md text-light-on-surface-variant text-right whitespace-nowrap"
                     >
                       Delta
                     </th>
@@ -423,7 +423,7 @@ export function ExceptionsQueueView({
         {/* Right 7/12: Side-by-Side Comparison Inspector */}
         <aside
           aria-label="3-Way Comparison Inspector"
-          className="lg:col-span-7 bg-light-surface border border-light-outline-variant rounded-lg p-gutter-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex flex-col gap-gutter-lg"
+          className="lg:col-span-7 bg-light-surface border border-light-outline-variant rounded-lg p-gutter-lg sm:p-gutter-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex flex-col gap-gutter-lg"
         >
           {!selectedException ? (
             <div className="py-section text-center flex flex-col items-center gap-gutter-sm">
@@ -458,7 +458,7 @@ export function ExceptionsQueueView({
                     {selectedBatch?.bankLabel ?? 'Bank Settlement'}
                   </p>
                 </div>
-                <div className="text-right">
+                <div className="sm:text-right">
                   <span className="font-label text-label-sm text-light-on-surface-variant block">
                     Net Variance
                   </span>
@@ -575,25 +575,25 @@ export function ExceptionsQueueView({
               </label>
 
               {/* Resolution Actions */}
-              <footer className="flex flex-wrap items-center justify-end gap-gutter-sm pt-gutter-md border-t border-light-outline-variant">
+              <footer className="flex flex-col-reverse sm:flex-row sm:flex-wrap sm:items-center sm:justify-end gap-gutter-sm pt-gutter-md border-t border-light-outline-variant">
                 <button
                   type="button"
                   onClick={() => handleAction('flagged')}
-                  className="inline-flex items-center justify-center gap-gutter-xs px-gutter-md py-gutter-sm rounded-sm bg-light-surface text-status-danger border border-light-outline-variant hover:bg-status-danger-container transition-colors duration-120 ease-out font-label text-label-lg"
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-gutter-xs px-gutter-md py-gutter-sm rounded-sm bg-light-surface text-status-danger border border-light-outline-variant hover:bg-status-danger-container transition-colors duration-120 ease-out font-label text-label-lg"
                 >
                   Flag for Finance
                 </button>
                 <button
                   type="button"
                   onClick={() => handleAction('fee_written_off')}
-                  className="inline-flex items-center justify-center gap-gutter-xs px-gutter-md py-gutter-sm rounded-sm bg-light-surface text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container-low transition-colors duration-120 ease-out font-label text-label-lg"
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-gutter-xs px-gutter-md py-gutter-sm rounded-sm bg-light-surface text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container-low transition-colors duration-120 ease-out font-label text-label-lg"
                 >
                   Write Off Fee
                 </button>
                 <button
                   type="button"
                   onClick={() => handleAction('matched')}
-                  className="inline-flex items-center justify-center gap-gutter-xs px-gutter-lg py-gutter-sm rounded-sm bg-light-primary text-light-on-primary border border-light-primary hover:bg-light-on-primary-container transition-colors duration-120 ease-out font-label text-label-lg"
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-gutter-xs px-gutter-lg py-gutter-sm rounded-sm bg-light-primary text-light-on-primary border border-light-primary hover:bg-light-on-primary-container transition-colors duration-120 ease-out font-label text-label-lg"
                 >
                   <span
                     className="material-symbols-outlined text-title-md"

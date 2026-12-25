@@ -188,7 +188,7 @@ export function WorkspaceSettingsView({
       {/* Card 1: Client-Side Gemini API Key (BYOK) */}
       <section
         aria-label="Client-Side Gemini API Key"
-        className="bg-light-surface border border-light-outline-variant rounded-lg p-gutter-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex flex-col gap-gutter-lg"
+        className="bg-light-surface border border-light-outline-variant rounded-lg p-gutter-lg sm:p-gutter-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex flex-col gap-gutter-lg"
       >
         <header className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-gutter-md pb-gutter-md border-b border-light-outline-variant">
           <div className="flex flex-col gap-gutter-xs">
@@ -200,9 +200,9 @@ export function WorkspaceSettingsView({
               from your browser.
             </p>
           </div>
-          <span className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full bg-status-success-container text-on-status-success-container border border-light-outline-variant shrink-0">
+          <span className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full bg-status-success-container text-on-status-success-container border border-light-outline-variant max-w-full sm:shrink-0">
             <span
-              className="material-symbols-outlined text-title-md"
+              className="material-symbols-outlined text-title-md shrink-0"
               aria-hidden="true"
             >
               lock
@@ -269,7 +269,7 @@ export function WorkspaceSettingsView({
               type="button"
               disabled={testing}
               onClick={handleTest}
-              className="inline-flex items-center justify-center gap-gutter-xs px-gutter-lg py-gutter-sm rounded-sm bg-light-surface text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container-low transition-colors duration-120 ease-out shrink-0 disabled:opacity-60"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-gutter-xs px-gutter-lg py-gutter-sm rounded-sm bg-light-surface text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container-low transition-colors duration-120 ease-out shrink-0 disabled:opacity-60"
             >
               <span
                 className="material-symbols-outlined text-title-md"
@@ -349,18 +349,18 @@ export function WorkspaceSettingsView({
           </div>
         </div>
 
-        <footer className="flex flex-wrap items-center justify-between gap-gutter-md pt-gutter-md border-t border-light-outline-variant">
+        <footer className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-gutter-sm sm:gap-gutter-md pt-gutter-md border-t border-light-outline-variant">
           <button
             type="button"
             onClick={handleClear}
-            className="inline-flex items-center justify-center gap-gutter-xs px-gutter-lg py-gutter-sm rounded-sm bg-light-error text-light-on-error border border-light-error hover:bg-light-on-error-container transition-colors duration-120 ease-out font-label text-label-lg"
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-gutter-xs px-gutter-lg py-gutter-sm rounded-sm bg-light-error text-light-on-error border border-light-error hover:bg-light-on-error-container transition-colors duration-120 ease-out font-label text-label-lg"
           >
             Clear Key
           </button>
           <button
             type="button"
             onClick={handleSave}
-            className="inline-flex items-center justify-center gap-gutter-xs px-gutter-xl py-gutter-sm rounded-sm bg-light-primary text-light-on-primary border border-light-primary hover:bg-light-on-primary-container transition-colors duration-120 ease-out font-label text-label-lg"
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-gutter-xs px-gutter-xl py-gutter-sm rounded-sm bg-light-primary text-light-on-primary border border-light-primary hover:bg-light-on-primary-container transition-colors duration-120 ease-out font-label text-label-lg"
           >
             Save to Browser
           </button>
@@ -370,7 +370,7 @@ export function WorkspaceSettingsView({
       {/* Card 2: Default Reconciliation Tolerances & Currency */}
       <section
         aria-label="Default reconciliation settings"
-        className="bg-light-surface border border-light-outline-variant rounded-lg p-gutter-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex flex-col gap-gutter-lg"
+        className="bg-light-surface border border-light-outline-variant rounded-lg p-gutter-lg sm:p-gutter-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex flex-col gap-gutter-lg"
       >
         <div>
           <h2 className="font-title text-title-lg text-light-on-surface">
@@ -442,7 +442,7 @@ export function WorkspaceSettingsView({
           </label>
         </div>
 
-        <footer className="flex flex-wrap items-center justify-between gap-gutter-md pt-gutter-md border-t border-light-outline-variant">
+        <footer className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-gutter-sm sm:gap-gutter-md pt-gutter-md border-t border-light-outline-variant">
           <span className="font-body text-body-sm text-light-on-surface-variant">
             Resetting restores Q4 2026 synthetic batches and clears custom
             overrides.
@@ -451,16 +451,16 @@ export function WorkspaceSettingsView({
             <button
               type="button"
               onClick={() => setConfirmReset(true)}
-              className="inline-flex items-center justify-center gap-gutter-xs px-gutter-lg py-gutter-sm rounded-sm bg-light-surface text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container-low transition-colors duration-120 ease-out font-label text-label-lg"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-gutter-xs px-gutter-lg py-gutter-sm rounded-sm bg-light-surface text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container-low transition-colors duration-120 ease-out font-label text-label-lg shrink-0"
             >
               Reset Sample Dataset
             </button>
           ) : (
-            <div className="flex items-center gap-gutter-sm">
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-gutter-sm w-full sm:w-auto shrink-0">
               <button
                 type="button"
                 onClick={() => setConfirmReset(false)}
-                className="px-gutter-md py-gutter-xs rounded-sm bg-light-surface text-light-on-surface-variant border border-light-outline-variant font-label text-label-md"
+                className="w-full sm:w-auto px-gutter-md py-gutter-xs rounded-sm bg-light-surface text-light-on-surface-variant border border-light-outline-variant font-label text-label-md"
               >
                 Cancel
               </button>
@@ -470,7 +470,7 @@ export function WorkspaceSettingsView({
                   setConfirmReset(false);
                   onResetSampleData();
                 }}
-                className="px-gutter-md py-gutter-xs rounded-sm bg-light-error text-light-on-error font-label text-label-md"
+                className="w-full sm:w-auto px-gutter-md py-gutter-xs rounded-sm bg-light-error text-light-on-error font-label text-label-md"
               >
                 Confirm Reset
               </button>

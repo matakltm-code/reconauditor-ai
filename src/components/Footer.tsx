@@ -7,7 +7,7 @@ interface FooterProps {
 export function Footer({ onNavigate }: FooterProps) {
   return (
     <footer className="no-print border-t border-light-outline-variant bg-light-surface mt-auto">
-      <div className="max-w-7xl mx-auto px-gutter-lg sm:px-gutter-xl py-gutter-xl flex flex-col md:flex-row md:items-center md:justify-between gap-gutter-lg">
+      <div className="max-w-7xl mx-auto px-gutter-lg sm:px-gutter-xl pt-gutter-xl pb-24 lg:pb-8 flex flex-col md:flex-row md:items-center md:justify-between gap-gutter-lg">
         <div className="flex flex-col gap-gutter-xs">
           <div className="flex flex-wrap items-center gap-gutter-sm">
             <span className="font-headline text-title-md text-light-on-surface">

@@ -188,8 +188,18 @@
   user-select: none;
 }
 
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 @media print {
   header,
+  footer,
   .no-print {
     display: none !important;
   }

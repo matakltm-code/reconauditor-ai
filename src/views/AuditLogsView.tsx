@@ -76,11 +76,11 @@ export function AuditLogsView({
             rule changes, exports, and masked BYOK API key events.
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-gutter-sm shrink-0">
+        <div className="flex flex-wrap items-center gap-gutter-sm w-full md:w-auto shrink-0">
           <button
             type="button"
             onClick={handleExport}
-            className="inline-flex items-center justify-center gap-gutter-xs px-gutter-lg py-gutter-sm rounded-sm bg-light-surface text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container-low transition-colors duration-120 ease-out"
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-gutter-xs px-gutter-lg py-gutter-sm rounded-sm bg-light-surface text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container-low transition-colors duration-120 ease-out whitespace-nowrap"
           >
             <span
               className="material-symbols-outlined text-title-md"
@@ -98,11 +98,11 @@ export function AuditLogsView({
         aria-label="Filter audit logs"
         className="bg-light-surface border border-light-outline-variant rounded-lg p-gutter-lg flex flex-col lg:flex-row lg:items-center lg:justify-between gap-gutter-md"
       >
-        <div className="flex flex-col sm:flex-row sm:items-center gap-gutter-md flex-1">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-gutter-md flex-1 min-w-0">
           <div
             role="tablist"
             aria-label="Log severity filter"
-            className="inline-flex flex-wrap items-center gap-gutter-xs p-gutter-xs bg-light-surface-container rounded border border-light-outline-variant"
+            className="flex flex-nowrap overflow-x-auto no-scrollbar max-w-full items-center gap-gutter-xs p-gutter-xs bg-light-surface-container rounded border border-light-outline-variant"
           >
             {tabs.map((t) => {
               const active = filter === t.id;
@@ -113,7 +113,7 @@ export function AuditLogsView({
                   role="tab"
                   aria-selected={active}
                   onClick={() => setFilter(t.id)}
-                  className={`px-gutter-md py-gutter-xs rounded-sm font-label text-label-md transition-colors duration-120 ease-out ${
+                  className={`px-gutter-md py-gutter-xs rounded-sm font-label text-label-md whitespace-nowrap shrink-0 transition-colors duration-120 ease-out ${
                     active
                       ? 'bg-light-surface text-light-on-surface shadow-xs'
                       : 'text-light-on-surface-variant hover:text-light-on-surface'
@@ -124,7 +124,7 @@ export function AuditLogsView({
               );
             })}
           </div>
-          <label className="relative flex items-center flex-1 max-w-xs">
+          <label className="relative flex items-center flex-1 w-full sm:max-w-xs">
             <span
               className="material-symbols-outlined text-title-md text-light-on-surface-variant absolute left-3 pointer-events-none"
               aria-hidden="true"
@@ -149,30 +149,30 @@ export function AuditLogsView({
       {/* Chronological Activity Table */}
       <section className="bg-light-surface border border-light-outline-variant rounded-lg overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
+          <table className="w-full min-w-[640px] text-left border-collapse">
             <thead className="bg-light-surface-container-low border-b border-light-outline-variant">
               <tr>
                 <th
                   scope="col"
-                  className="px-gutter-lg py-gutter-md font-label text-label-md text-light-on-surface-variant"
+                  className="px-gutter-lg py-gutter-md font-label text-label-md text-light-on-surface-variant whitespace-nowrap"
                 >
                   Timestamp (UTC)
                 </th>
                 <th
                   scope="col"
-                  className="px-gutter-lg py-gutter-md font-label text-label-md text-light-on-surface-variant"
+                  className="px-gutter-lg py-gutter-md font-label text-label-md text-light-on-surface-variant whitespace-nowrap"
                 >
                   Event Type
                 </th>
                 <th
                   scope="col"
-                  className="px-gutter-lg py-gutter-md font-label text-label-md text-light-on-surface-variant"
+                  className="px-gutter-lg py-gutter-md font-label text-label-md text-light-on-surface-variant whitespace-nowrap"
                 >
                   Details
                 </th>
                 <th
                   scope="col"
-                  className="px-gutter-lg py-gutter-md font-label text-label-md text-light-on-surface-variant text-right"
+                  className="px-gutter-lg py-gutter-md font-label text-label-md text-light-on-surface-variant text-right whitespace-nowrap"
                 >
                   Severity
                 </th>

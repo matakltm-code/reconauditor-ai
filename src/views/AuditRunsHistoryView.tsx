@@ -229,7 +229,7 @@ export function AuditRunsHistoryView({
           <div
             role="tablist"
             aria-label="Audit status filter"
-            className="inline-flex flex-wrap items-center gap-gutter-xs p-gutter-xs bg-light-surface-container rounded border border-light-outline-variant"
+            className="flex flex-nowrap items-center gap-gutter-xs p-gutter-xs bg-light-surface-container rounded border border-light-outline-variant overflow-x-auto no-scrollbar max-w-full"
           >
             {tabs.map((tab) => {
               const active = statusFilter === tab.id;
@@ -240,7 +240,7 @@ export function AuditRunsHistoryView({
                   role="tab"
                   aria-selected={active}
                   onClick={() => setStatusFilter(tab.id)}
-                  className={`px-gutter-md py-gutter-xs rounded-sm font-label text-label-md transition-colors duration-120 ease-out ${
+                  className={`px-gutter-md py-gutter-xs rounded-sm font-label text-label-md transition-colors duration-120 ease-out whitespace-nowrap shrink-0 ${
                     active
                       ? 'bg-light-surface text-light-on-surface shadow-xs'
                       : 'text-light-on-surface-variant hover:text-light-on-surface'
@@ -312,7 +312,7 @@ export function AuditRunsHistoryView({
             return (
               <article
                 key={batch.id}
-                className="bg-light-surface border border-light-outline-variant rounded-lg p-gutter-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex flex-col gap-gutter-lg"
+                className="bg-light-surface border border-light-outline-variant rounded-lg p-gutter-lg sm:p-gutter-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex flex-col gap-gutter-md sm:gap-gutter-lg"
               >
                 <header className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-gutter-md">
                   <div className="flex flex-col gap-gutter-xs">
@@ -345,37 +345,37 @@ export function AuditRunsHistoryView({
                   </div>
                 </header>
 
-                <div className="flex flex-wrap items-center gap-gutter-sm">
-                  <span className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-sm bg-light-surface-container-low border border-light-outline-variant text-light-on-surface-variant">
+                <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-gutter-xs sm:gap-gutter-sm">
+                  <span className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-sm bg-light-surface-container-low border border-light-outline-variant text-light-on-surface-variant w-full sm:w-auto">
                     <span
-                      className="material-symbols-outlined text-title-md text-light-primary"
+                      className="material-symbols-outlined text-title-md text-light-primary shrink-0"
                       aria-hidden="true"
                     >
                       description
                     </span>
-                    <span className="font-label text-label-md">
+                    <span className="font-label text-label-md truncate">
                       Internal Ledger CSV
                     </span>
                   </span>
-                  <span className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-sm bg-light-surface-container-low border border-light-outline-variant text-light-on-surface-variant">
+                  <span className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-sm bg-light-surface-container-low border border-light-outline-variant text-light-on-surface-variant w-full sm:w-auto">
                     <span
-                      className="material-symbols-outlined text-title-md text-light-secondary"
+                      className="material-symbols-outlined text-title-md text-light-secondary shrink-0"
                       aria-hidden="true"
                     >
                       {procIcon}
                     </span>
-                    <span className="font-label text-label-md">
+                    <span className="font-label text-label-md truncate">
                       {batch.processorLabel}
                     </span>
                   </span>
-                  <span className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-sm bg-light-surface-container-low border border-light-outline-variant text-light-on-surface-variant">
+                  <span className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-sm bg-light-surface-container-low border border-light-outline-variant text-light-on-surface-variant w-full sm:w-auto">
                     <span
-                      className="material-symbols-outlined text-title-md text-light-on-surface-variant"
+                      className="material-symbols-outlined text-title-md text-light-on-surface-variant shrink-0"
                       aria-hidden="true"
                     >
                       account_balance
                     </span>
-                    <span className="font-label text-label-md">
+                    <span className="font-label text-label-md truncate">
                       {batch.bankLabel}
                     </span>
                   </span>
@@ -436,14 +436,14 @@ export function AuditRunsHistoryView({
                   </div>
                 </div>
 
-                <footer className="flex flex-wrap items-center justify-between gap-gutter-md pt-gutter-md border-t border-light-outline-variant">
+                <footer className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-gutter-md pt-gutter-md border-t border-light-outline-variant">
                   <span className="font-body text-body-sm text-light-on-surface-variant tabular-nums">
                     {formatRulesSummary(batch.rules, currency)}
                   </span>
                   <button
                     type="button"
                     onClick={() => onViewBatch(batch.id)}
-                    className={`inline-flex items-center justify-center gap-gutter-xs px-gutter-lg py-gutter-sm rounded-sm border transition-colors duration-120 ease-out font-label text-label-lg ${
+                    className={`w-full sm:w-auto inline-flex items-center justify-center gap-gutter-xs px-gutter-lg py-gutter-sm rounded-sm border transition-colors duration-120 ease-out font-label text-label-lg ${
                       isPrimaryCta
                         ? 'bg-light-primary text-light-on-primary border-light-primary hover:bg-light-on-primary-container'
                         : 'bg-light-surface text-light-on-surface border-light-outline-variant hover:bg-light-surface-container-low'

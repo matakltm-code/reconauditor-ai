@@ -108,6 +108,7 @@ export function NewAuditWizardView({
   );
   const [activeStep, setActiveStep] = useState<1 | 2 | 3>(1);
   const [aiBusy, setAiBusy] = useState(false);
+  const [schemaNormalized, setSchemaNormalized] = useState(false);
   const [mappingNotice, setMappingNotice] = useState<string>('');
   const [dragTarget, setDragTarget] = useState<ReconciliationSource | null>(null);
   const [running, setRunning] = useState(false);
@@ -118,6 +119,12 @@ export function NewAuditWizardView({
 
   const allLoaded = Boolean(datasets.ledger && datasets.processor && datasets.bank);
   const mappedCount = mappings.filter((m) => m.canonicalField !== 'ignore').length;
+  const hasCoreFields =
+    mappings.some((m) => m.canonicalField === 'transaction_id') &&
+    mappings.some(
+      (m) => m.canonicalField === 'gross_amount' || m.canonicalField === 'net_amount'
+    ) &&
+    mappings.some((m) => m.canonicalField === 'settlement_date');
 
   const rebuildMappings = (
     nextDatasets: Record<ReconciliationSource, CsvDataset | null>
@@ -139,6 +146,7 @@ export function NewAuditWizardView({
     setMappingNotice(
       'Loaded synthetic Q4 dataset (Ledger, Stripe/Chapa/Telebirr/CBEBirr, and Chase).'
     );
+    setSchemaNormalized(false);
     setActiveStep(2);
     onLogEvent(
       'SAMPLE_DATASET_LOADED',
@@ -146,6 +154,20 @@ export function NewAuditWizardView({
       'info'
     );
     onNotify('success', 'Sample dataset ready for schema review and audit.');
+  };
+
+  const handleClearSample = () => {
+    setDatasets({ ledger: null, processor: null, bank: null });
+    setMappings([]);
+    setSchemaNormalized(false);
+    setMappingNotice('All source files cleared. Upload 3 CSV files or click Load Sample Dataset.');
+    setActiveStep(1);
+    onLogEvent(
+      'DATASETS_CLEARED',
+      'Cleared uploaded and sample CSV sources from the 3-way audit wizard.',
+      'info'
+    );
+    onNotify('info', 'Cleared all source files. Ready for fresh CSV uploads.');
   };
 
   const processFile = async (source: ReconciliationSource, file: File) => {
@@ -213,6 +235,7 @@ export function NewAuditWizardView({
     );
     setMappings(result.mappings);
     setMappingNotice(result.notice);
+    setSchemaNormalized(true);
     setAiBusy(false);
     onLogEvent(
       result.usedAi ? 'AI_SCHEMA_MAPPED' : 'HEURISTIC_SCHEMA_MAPPED',
@@ -315,11 +338,28 @@ export function NewAuditWizardView({
             Gemini AI, and execute deterministic matching rules.
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-gutter-md shrink-0">
+        <div className="flex flex-wrap items-center gap-gutter-sm shrink-0">
+          {loadedList.length > 0 && (
+            <button
+              type="button"
+              onClick={handleClearSample}
+              className="flex-1 sm:flex-none inline-flex items-center justify-center gap-gutter-xs px-gutter-md py-gutter-sm rounded-sm bg-light-surface text-status-danger border border-light-outline-variant hover:bg-status-danger-container transition-colors duration-120 ease-out"
+            >
+              <span
+                className="material-symbols-outlined text-title-md"
+                aria-hidden="true"
+              >
+                delete_sweep
+              </span>
+              <span className="font-label text-label-lg whitespace-nowrap">
+                Reset / Clear Sample
+              </span>
+            </button>
+          )}
           <button
             type="button"
             onClick={handleLoadSample}
-            className="inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-gutter-sm rounded-sm bg-light-surface text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container-low transition-colors duration-120 ease-out"
+            className="flex-1 sm:flex-none inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-gutter-sm rounded-sm bg-light-surface text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container-low transition-colors duration-120 ease-out"
           >
             <span
               className="material-symbols-outlined text-title-md"
@@ -327,7 +367,7 @@ export function NewAuditWizardView({
             >
               dataset
             </span>
-            <span className="font-label text-label-lg">
+            <span className="font-label text-label-lg whitespace-nowrap">
               Load Sample Dataset
             </span>
           </button>
@@ -361,15 +401,34 @@ export function NewAuditWizardView({
       {/* 3-Step Stepper */}
       <nav
         aria-label="Audit wizard steps"
-        className="bg-light-surface border border-light-outline-variant rounded-lg p-gutter-lg"
+        className="bg-light-surface border border-light-outline-variant rounded-lg p-gutter-md sm:p-gutter-lg"
       >
-        <ol className="grid grid-cols-1 md:grid-cols-3 gap-gutter-md">
+        <ol className="grid grid-cols-1 md:grid-cols-3 gap-gutter-sm sm:gap-gutter-md">
           {[
-            { num: 1 as const, label: 'Upload 3 Sources' },
-            { num: 2 as const, label: 'AI Column & Schema Normalization' },
-            { num: 3 as const, label: 'Match Rules & Run' },
+            {
+              num: 1 as const,
+              label: 'Upload 3 Sources',
+              done: allLoaded,
+              meta: allLoaded ? '3 / 3 loaded' : `${loadedList.length} / 3 loaded`,
+            },
+            {
+              num: 2 as const,
+              label: 'AI Column & Schema Normalization',
+              done: allLoaded && hasCoreFields && (schemaNormalized || activeStep === 3),
+              meta:
+                mappings.length > 0
+                  ? `${mappedCount} / ${mappings.length} mapped`
+                  : 'Waiting for CSVs',
+            },
+            {
+              num: 3 as const,
+              label: 'Match Rules & Run',
+              done: false,
+              meta: allLoaded ? 'Ready to execute' : 'Load sources first',
+            },
           ].map((step) => {
             const isActive = activeStep === step.num;
+            const isDone = step.done;
             return (
               <li key={step.num}>
                 <button
@@ -377,25 +436,46 @@ export function NewAuditWizardView({
                   onClick={() => setActiveStep(step.num)}
                   className={`w-full flex items-center gap-gutter-md p-gutter-sm rounded border transition-colors duration-120 ease-out text-left ${
                     isActive
-                      ? 'bg-light-primary-container border-light-outline-variant'
+                      ? 'bg-light-primary-container border-light-primary/40'
+                      : isDone
+                      ? 'bg-status-success-container/60 border-status-success/30 hover:bg-status-success-container'
                       : 'bg-light-surface-container-low border-light-outline-variant hover:bg-light-surface-container'
                   }`}
                 >
-                  <span className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-light-primary text-light-on-primary font-label text-label-md shrink-0">
-                    {step.num}
+                  <span
+                    className={`inline-flex items-center justify-center w-7 h-7 rounded-full font-label text-label-md shrink-0 ${
+                      isDone
+                        ? 'bg-status-success text-on-status-success'
+                        : isActive
+                        ? 'bg-light-primary text-light-on-primary'
+                        : 'bg-light-surface-container-high text-light-on-surface-variant'
+                    }`}
+                  >
+                    {isDone ? (
+                      <span
+                        className="material-symbols-outlined text-[16px]"
+                        aria-hidden="true"
+                      >
+                        check
+                      </span>
+                    ) : (
+                      step.num
+                    )}
                   </span>
-                  <div className="flex flex-col">
+                  <div className="flex flex-col min-w-0">
                     <span
-                      className={`font-label text-label-sm ${
-                        isActive
+                      className={`font-label text-label-sm tabular-nums ${
+                        isDone
+                          ? 'text-on-status-success-container'
+                          : isActive
                           ? 'text-light-on-primary-container'
                           : 'text-light-on-surface-variant'
                       }`}
                     >
-                      Step {step.num}
+                      Step {step.num} · {step.meta}
                     </span>
                     <span
-                      className={`font-title text-title-md ${
+                      className={`font-title text-title-md truncate ${
                         isActive
                           ? 'text-light-on-primary-container'
                           : 'text-light-on-surface'
@@ -554,77 +634,36 @@ export function NewAuditWizardView({
           </div>
         </header>
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
-            <thead className="bg-light-surface-container-low border-b border-light-outline-variant">
-              <tr>
-                <th
-                  scope="col"
-                  className="px-gutter-lg py-gutter-md font-label text-label-md text-light-on-surface-variant"
-                >
-                  Source File
-                </th>
-                <th
-                  scope="col"
-                  className="px-gutter-lg py-gutter-md font-label text-label-md text-light-on-surface-variant"
-                >
-                  Raw CSV Header
-                </th>
-                <th
-                  scope="col"
-                  className="px-gutter-lg py-gutter-md font-label text-label-md text-light-on-surface-variant"
-                >
-                  Sample Value
-                </th>
-                <th
-                  scope="col"
-                  className="px-gutter-lg py-gutter-md font-label text-label-md text-light-on-surface-variant"
-                >
-                  Canonical Field
-                </th>
-                <th
-                  scope="col"
-                  className="px-gutter-lg py-gutter-md font-label text-label-md text-light-on-surface-variant text-right"
-                >
-                  Confidence
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-light-outline-variant">
+        {displayedMappings.length === 0 ? (
+          <div className="p-gutter-xl text-center flex flex-col items-center gap-gutter-sm">
+            <span
+              className="material-symbols-outlined text-headline-lg text-light-outline"
+              aria-hidden="true"
+            >
+              table_rows
+            </span>
+            <p className="font-title text-title-md text-light-on-surface">
+              No CSV headers loaded yet
+            </p>
+            <p className="font-body text-body-sm text-light-on-surface-variant">
+              Upload one or more CSV files above, or click Load Sample Dataset.
+            </p>
+          </div>
+        ) : (
+          <>
+            {/* Mobile stacked rows below 640px */}
+            <div className="sm:hidden divide-y divide-light-outline-variant">
               {displayedMappings.map((m) => (
-                <tr
-                  key={m.id}
-                  className="hover:bg-light-surface-container-low transition-colors duration-120 ease-out"
-                >
-                  <td className="px-gutter-lg py-gutter-md font-body text-body-sm text-light-on-surface whitespace-nowrap">
-                    {SOURCE_LABELS[m.source]}
-                  </td>
-                  <td className="px-gutter-lg py-gutter-md font-mono text-mono-sm text-light-on-surface whitespace-nowrap">
-                    {m.rawHeader}
-                  </td>
-                  <td className="px-gutter-lg py-gutter-md font-mono text-mono-sm text-light-on-surface-variant tabular-nums whitespace-nowrap">
-                    {m.sampleValue || '—'}
-                  </td>
-                  <td className="px-gutter-lg py-gutter-md">
-                    <select
-                      aria-label={`Canonical field for ${m.rawHeader}`}
-                      value={m.canonicalField}
-                      onChange={(e) =>
-                        handleOverrideMapping(
-                          m.id,
-                          e.target.value as CanonicalField
-                        )
-                      }
-                      className="rounded-sm border border-light-outline-variant bg-light-surface px-gutter-md py-gutter-xs font-body text-body-sm text-light-on-surface focus:border-light-primary focus:outline-none focus:ring-1 focus:ring-light-primary"
-                    >
-                      {CANONICAL_OPTIONS.map((opt) => (
-                        <option key={opt} value={opt}>
-                          {CANONICAL_FIELD_LABELS[opt]}
-                        </option>
-                      ))}
-                    </select>
-                  </td>
-                  <td className="px-gutter-lg py-gutter-md text-right">
+                <div key={m.id} className="p-gutter-lg flex flex-col gap-gutter-sm">
+                  <div className="flex items-start justify-between gap-gutter-sm">
+                    <div className="min-w-0">
+                      <span className="font-label text-label-sm text-light-on-surface-variant block">
+                        {SOURCE_LABELS[m.source]}
+                      </span>
+                      <span className="font-mono text-mono-sm text-light-on-surface break-all">
+                        {m.rawHeader}
+                      </span>
+                    </div>
                     <StatusPill
                       tone={
                         m.overridden
@@ -638,12 +677,132 @@ export function NewAuditWizardView({
                         {m.overridden ? 'Manual' : `${m.confidence}%`}
                       </span>
                     </StatusPill>
-                  </td>
-                </tr>
+                  </div>
+                  <div className="flex items-center justify-between gap-gutter-sm text-body-sm font-body text-light-on-surface-variant">
+                    <span>Sample:</span>
+                    <span className="font-mono text-mono-sm tabular-nums truncate">
+                      {m.sampleValue || '—'}
+                    </span>
+                  </div>
+                  <label className="flex flex-col gap-gutter-xs">
+                    <span className="font-label text-label-sm text-light-on-surface-variant">
+                      Canonical Target
+                    </span>
+                    <select
+                      aria-label={`Canonical field for ${m.rawHeader}`}
+                      value={m.canonicalField}
+                      onChange={(e) =>
+                        handleOverrideMapping(
+                          m.id,
+                          e.target.value as CanonicalField
+                        )
+                      }
+                      className="w-full rounded-sm border border-light-outline-variant bg-light-surface px-gutter-md py-gutter-sm font-body text-body-sm text-light-on-surface focus:border-light-primary focus:outline-none focus:ring-1 focus:ring-light-primary"
+                    >
+                      {CANONICAL_OPTIONS.map((opt) => (
+                        <option key={opt} value={opt}>
+                          {CANONICAL_FIELD_LABELS[opt]}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
               ))}
-            </tbody>
-          </table>
-        </div>
+            </div>
+
+            {/* Tablet/Desktop horizontal scroll table */}
+            <div className="hidden sm:block overflow-x-auto">
+              <table className="w-full min-w-[600px] text-left border-collapse">
+                <thead className="bg-light-surface-container-low border-b border-light-outline-variant">
+                  <tr>
+                    <th
+                      scope="col"
+                      className="px-gutter-lg py-gutter-md font-label text-label-md text-light-on-surface-variant whitespace-nowrap"
+                    >
+                      Source File
+                    </th>
+                    <th
+                      scope="col"
+                      className="px-gutter-lg py-gutter-md font-label text-label-md text-light-on-surface-variant whitespace-nowrap"
+                    >
+                      Raw CSV Header
+                    </th>
+                    <th
+                      scope="col"
+                      className="px-gutter-lg py-gutter-md font-label text-label-md text-light-on-surface-variant whitespace-nowrap"
+                    >
+                      Sample Value
+                    </th>
+                    <th
+                      scope="col"
+                      className="px-gutter-lg py-gutter-md font-label text-label-md text-light-on-surface-variant whitespace-nowrap"
+                    >
+                      Canonical Field
+                    </th>
+                    <th
+                      scope="col"
+                      className="px-gutter-lg py-gutter-md font-label text-label-md text-light-on-surface-variant text-right whitespace-nowrap"
+                    >
+                      Confidence
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-light-outline-variant">
+                  {displayedMappings.map((m) => (
+                    <tr
+                      key={m.id}
+                      className="hover:bg-light-surface-container-low transition-colors duration-120 ease-out"
+                    >
+                      <td className="px-gutter-lg py-gutter-md font-body text-body-sm text-light-on-surface whitespace-nowrap">
+                        {SOURCE_LABELS[m.source]}
+                      </td>
+                      <td className="px-gutter-lg py-gutter-md font-mono text-mono-sm text-light-on-surface whitespace-nowrap">
+                        {m.rawHeader}
+                      </td>
+                      <td className="px-gutter-lg py-gutter-md font-mono text-mono-sm text-light-on-surface-variant tabular-nums whitespace-nowrap">
+                        {m.sampleValue || '—'}
+                      </td>
+                      <td className="px-gutter-lg py-gutter-md">
+                        <select
+                          aria-label={`Canonical field for ${m.rawHeader}`}
+                          value={m.canonicalField}
+                          onChange={(e) =>
+                            handleOverrideMapping(
+                              m.id,
+                              e.target.value as CanonicalField
+                            )
+                          }
+                          className="rounded-sm border border-light-outline-variant bg-light-surface px-gutter-md py-gutter-xs font-body text-body-sm text-light-on-surface focus:border-light-primary focus:outline-none focus:ring-1 focus:ring-light-primary"
+                        >
+                          {CANONICAL_OPTIONS.map((opt) => (
+                            <option key={opt} value={opt}>
+                              {CANONICAL_FIELD_LABELS[opt]}
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+                      <td className="px-gutter-lg py-gutter-md text-right">
+                        <StatusPill
+                          tone={
+                            m.overridden
+                              ? 'info'
+                              : m.confidence >= 90
+                              ? 'success'
+                              : 'warning'
+                          }
+                        >
+                          <span className="tabular-nums">
+                            {m.overridden ? 'Manual' : `${m.confidence}%`}
+                          </span>
+                        </StatusPill>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
       </section>
 
       {/* Step 3: Match Rule Controls & Run CTA */}
@@ -708,72 +867,99 @@ export function NewAuditWizardView({
               </option>
               <option value="payout_batch">Payout Batch Grouping</option>
             </select>
+            <span className="font-body text-[12px] leading-snug text-light-on-surface-variant">
+              How ledger rows pair with processor records.
+            </span>
           </label>
 
           <label className="flex flex-col gap-gutter-xs">
             <span className="font-label text-label-md text-light-on-surface">
-              Amount Tolerance ({currency})
+              Amount Tolerance
             </span>
-            <input
-              type="number"
-              step="0.01"
-              min="0"
-              value={rules.amountTolerance}
-              onChange={(e) =>
-                setRules((r) => ({
-                  ...r,
-                  amountTolerance: Math.max(
-                    0,
-                    Number.parseFloat(e.target.value) || 0
-                  ),
-                }))
-              }
-              className="rounded-sm border border-light-outline-variant bg-light-surface px-gutter-md py-gutter-sm font-mono text-mono-md text-light-on-surface tabular-nums focus:border-light-primary focus:outline-none focus:ring-1 focus:ring-light-primary"
-            />
+            <div className="relative flex items-center">
+              <input
+                type="number"
+                step="0.01"
+                min="0"
+                value={rules.amountTolerance}
+                onChange={(e) =>
+                  setRules((r) => ({
+                    ...r,
+                    amountTolerance: Math.max(
+                      0,
+                      Number.parseFloat(e.target.value) || 0
+                    ),
+                  }))
+                }
+                className="w-full rounded-sm border border-light-outline-variant bg-light-surface pl-gutter-md pr-14 py-gutter-sm font-mono text-mono-md text-light-on-surface tabular-nums focus:border-light-primary focus:outline-none focus:ring-1 focus:ring-light-primary"
+              />
+              <span className="absolute right-3 font-mono text-mono-sm text-light-on-surface-variant pointer-events-none">
+                {currency}
+              </span>
+            </div>
+            <span className="font-body text-[12px] leading-snug text-light-on-surface-variant">
+              Allows small rounding deltas (e.g. ±0.05 {currency}).
+            </span>
           </label>
 
           <label className="flex flex-col gap-gutter-xs">
             <span className="font-label text-label-md text-light-on-surface">
-              Settlement Date Window (± Days)
+              Settlement Date Window
             </span>
-            <input
-              type="number"
-              min="0"
-              max="14"
-              value={rules.dateWindowDays}
-              onChange={(e) =>
-                setRules((r) => ({
-                  ...r,
-                  dateWindowDays: Math.min(
-                    14,
-                    Math.max(0, Number.parseInt(e.target.value, 10) || 0)
-                  ),
-                }))
-              }
-              className="rounded-sm border border-light-outline-variant bg-light-surface px-gutter-md py-gutter-sm font-mono text-mono-md text-light-on-surface tabular-nums focus:border-light-primary focus:outline-none focus:ring-1 focus:ring-light-primary"
-            />
+            <div className="relative flex items-center">
+              <input
+                type="number"
+                min="0"
+                max="14"
+                value={rules.dateWindowDays}
+                onChange={(e) =>
+                  setRules((r) => ({
+                    ...r,
+                    dateWindowDays: Math.min(
+                      14,
+                      Math.max(0, Number.parseInt(e.target.value, 10) || 0)
+                    ),
+                  }))
+                }
+                className="w-full rounded-sm border border-light-outline-variant bg-light-surface pl-gutter-md pr-16 py-gutter-sm font-mono text-mono-md text-light-on-surface tabular-nums focus:border-light-primary focus:outline-none focus:ring-1 focus:ring-light-primary"
+              />
+              <span className="absolute right-3 font-mono text-mono-sm text-light-on-surface-variant pointer-events-none">
+                ± days
+              </span>
+            </div>
+            <span className="font-body text-[12px] leading-snug text-light-on-surface-variant">
+              Max clearing lag between processor and bank (0–14).
+            </span>
           </label>
 
           <label className="flex flex-col gap-gutter-xs">
             <span className="font-label text-label-md text-light-on-surface">
-              Fee Variance Threshold (%)
+              Fee Variance Threshold
             </span>
-            <input
-              type="number"
-              step="0.05"
-              min="0"
-              value={rules.feeVariancePct}
-              onChange={(e) =>
-                setRules((r) => ({
-                  ...r,
-                  feeVariancePct: Math.max(
-                    0,
-                    Number.parseFloat(e.target.value) || 0
-                  ),
-                }))
-              }
-              className="rounded-sm border border-light-outline-variant bg-light-surface px-gutter-md py-gutter-sm font-mono text-mono-md text-light-on-surface tabular-nums focus:border-light-primary focus:outline-none focus:ring-1 focus:ring-light-primary"
-            />
+            <div className="relative flex items-center">
+              <input
+                type="number"
+                step="0.05"
+                min="0"
+                value={rules.feeVariancePct}
+                onChange={(e) =>
+                  setRules((r) => ({
+                    ...r,
+                    feeVariancePct: Math.max(
+                      0,
+                      Number.parseFloat(e.target.value) || 0
+                    ),
+                  }))
+                }
+                className="w-full rounded-sm border border-light-outline-variant bg-light-surface pl-gutter-md pr-10 py-gutter-sm font-mono text-mono-md text-light-on-surface tabular-nums focus:border-light-primary focus:outline-none focus:ring-1 focus:ring-light-primary"
+              />
+              <span className="absolute right-3 font-mono text-mono-sm text-light-on-surface-variant pointer-events-none">
+                %
+              </span>
+            </div>
+            <span className="font-body text-[12px] leading-snug text-light-on-surface-variant">
+              Flags gateway fee overcharges above contracted rate.
+            </span>
           </label>
         </div>
 
@@ -787,7 +973,7 @@ export function NewAuditWizardView({
             type="button"
             disabled={!allLoaded || running}
             onClick={handleRunAudit}
-            className="inline-flex items-center justify-center gap-gutter-sm px-gutter-xl py-gutter-sm rounded-sm bg-light-primary text-light-on-primary border border-light-primary hover:bg-light-on-primary-container transition-colors duration-120 ease-out disabled:opacity-50"
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-gutter-sm px-gutter-xl py-gutter-sm rounded-sm bg-light-primary text-light-on-primary border border-light-primary hover:bg-light-on-primary-container transition-colors duration-120 ease-out disabled:opacity-50"
           >
             <span
               className="material-symbols-outlined text-title-md"
