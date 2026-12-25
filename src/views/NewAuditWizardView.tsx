@@ -1,0 +1,806 @@
+import { useState, type ChangeEvent, type DragEvent } from 'react';
+import {
+  CANONICAL_FIELD_LABELS,
+  type AuditBatch,
+  type CanonicalField,
+  type ColumnMapping,
+  type CsvDataset,
+  type CurrencyCode,
+  type MatchRules,
+  type PrimaryKeyStrategy,
+  type ReconciliationSource,
+  type WorkspaceSettings,
+} from '../types';
+import {
+  SAMPLE_BANK_CSV,
+  SAMPLE_LEDGER_CSV,
+  SAMPLE_PROCESSOR_CSV,
+} from '../lib/sampleData';
+import {
+  inferCanonicalMappings,
+  parseCsvText,
+  runThreeWayReconciliation,
+} from '../lib/reconciliation';
+import { suggestColumnMappings } from '../lib/geminiClient';
+import { downloadCsv, formatFileSize } from '../lib/formatters';
+import { StatusPill } from '../components/StatusPill';
+
+interface NewAuditWizardViewProps {
+  settings: WorkspaceSettings;
+  apiKey: string;
+  currency: CurrencyCode;
+  existingBatchCount: number;
+  onBatchCreated: (batch: AuditBatch) => void;
+  onLogEvent: (
+    eventType: string,
+    details: string,
+    severity: 'info' | 'warning' | 'security'
+  ) => void;
+  onNotify: (tone: 'success' | 'info' | 'warning' | 'danger', text: string) => void;
+}
+
+const CANONICAL_OPTIONS = Object.keys(
+  CANONICAL_FIELD_LABELS
+) as CanonicalField[];
+
+const SOURCE_LABELS: Record<ReconciliationSource, string> = {
+  ledger: 'Internal Ledger',
+  processor: 'Processor Report',
+  bank: 'Bank Statement',
+};
+
+function createSampleDatasets(): Record<ReconciliationSource, CsvDataset> {
+  return {
+    ledger: parseCsvText(
+      SAMPLE_LEDGER_CSV,
+      'ledger',
+      'ledger_q4_w51_synth.csv',
+      new Blob([SAMPLE_LEDGER_CSV]).size,
+      true
+    ),
+    processor: parseCsvText(
+      SAMPLE_PROCESSOR_CSV,
+      'processor',
+      'stripe_chapa_w51_synth.csv',
+      new Blob([SAMPLE_PROCESSOR_CSV]).size,
+      true
+    ),
+    bank: parseCsvText(
+      SAMPLE_BANK_CSV,
+      'bank',
+      'chase_settlement_w51_synth.csv',
+      new Blob([SAMPLE_BANK_CSV]).size,
+      true
+    ),
+  };
+}
+
+export function NewAuditWizardView({
+  settings,
+  apiKey,
+  currency,
+  existingBatchCount,
+  onBatchCreated,
+  onLogEvent,
+  onNotify,
+}: NewAuditWizardViewProps) {
+  const initialSamples = createSampleDatasets();
+  const [datasets, setDatasets] =
+    useState<Record<ReconciliationSource, CsvDataset | null>>(initialSamples);
+  const [mappings, setMappings] = useState<ColumnMapping[]>(() =>
+    inferCanonicalMappings([
+      initialSamples.ledger,
+      initialSamples.processor,
+      initialSamples.bank,
+    ])
+  );
+  const [rules, setRules] = useState<MatchRules>({
+    primaryKeyStrategy: 'exact_id',
+    amountTolerance: settings.defaultAmountTolerance,
+    dateWindowDays: settings.defaultDateWindowDays,
+    feeVariancePct: settings.defaultFeeVariancePct,
+  });
+  const [batchTitle, setBatchTitle] = useState(
+    'Multi-Channel Q4 Synthetic Settlement Audit'
+  );
+  const [batchId, setBatchId] = useState(
+    `Q4-2026-W${53 + existingBatchCount}`
+  );
+  const [activeStep, setActiveStep] = useState<1 | 2 | 3>(1);
+  const [aiBusy, setAiBusy] = useState(false);
+  const [mappingNotice, setMappingNotice] = useState<string>('');
+  const [dragTarget, setDragTarget] = useState<ReconciliationSource | null>(null);
+  const [running, setRunning] = useState(false);
+
+  const loadedList = (
+    [datasets.ledger, datasets.processor, datasets.bank] as Array<CsvDataset | null>
+  ).filter((d): d is CsvDataset => d !== null);
+
+  const allLoaded = Boolean(datasets.ledger && datasets.processor && datasets.bank);
+  const mappedCount = mappings.filter((m) => m.canonicalField !== 'ignore').length;
+
+  const rebuildMappings = (
+    nextDatasets: Record<ReconciliationSource, CsvDataset | null>
+  ) => {
+    const present = (
+      [nextDatasets.ledger, nextDatasets.processor, nextDatasets.bank] as Array<
+        CsvDataset | null
+      >
+    ).filter((d): d is CsvDataset => d !== null);
+    setMappings(inferCanonicalMappings(present));
+  };
+
+  const handleLoadSample = () => {
+    const samples = createSampleDatasets();
+    setDatasets(samples);
+    setMappings(
+      inferCanonicalMappings([samples.ledger, samples.processor, samples.bank])
+    );
+    setMappingNotice(
+      'Loaded synthetic Q4 dataset (Ledger, Stripe/Chapa/Telebirr/CBEBirr, and Chase).'
+    );
+    setActiveStep(2);
+    onLogEvent(
+      'SAMPLE_DATASET_LOADED',
+      'Loaded 3 synthetic CSV sources (16 ledger, 15 processor, 4 bank batches).',
+      'info'
+    );
+    onNotify('success', 'Sample dataset ready for schema review and audit.');
+  };
+
+  const processFile = async (source: ReconciliationSource, file: File) => {
+    try {
+      const text = await file.text();
+      const parsed = parseCsvText(text, source, file.name, file.size, false);
+      if (parsed.headers.length === 0 || parsed.rows.length === 0) {
+        onNotify(
+          'warning',
+          `${file.name} appears empty or missing CSV header rows.`
+        );
+        return;
+      }
+      const next = { ...datasets, [source]: parsed };
+      setDatasets(next);
+      rebuildMappings(next);
+      setActiveStep(2);
+      setMappingNotice(
+        `Parsed ${parsed.rows.length.toLocaleString()} rows from ${file.name}. Review auto-mapped headers below.`
+      );
+      onLogEvent(
+        'CSV_SOURCE_UPLOADED',
+        `Loaded ${file.name} (${parsed.rows.length} rows) as ${SOURCE_LABELS[source]}.`,
+        'info'
+      );
+      onNotify(
+        'success',
+        `Parsed ${parsed.rows.length.toLocaleString()} rows from ${file.name}.`
+      );
+    } catch {
+      onNotify('danger', `Could not read ${file.name}. Ensure valid UTF-8 CSV.`);
+    }
+  };
+
+  const handleFileChange = (
+    source: ReconciliationSource,
+    e: ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    if (file) void processFile(source, file);
+    e.target.value = '';
+  };
+
+  const handleDrop = (
+    source: ReconciliationSource,
+    e: DragEvent<HTMLLabelElement>
+  ) => {
+    e.preventDefault();
+    setDragTarget(null);
+    const file = e.dataTransfer.files?.[0];
+    if (file) void processFile(source, file);
+  };
+
+  const handleAiNormalize = async () => {
+    if (loadedList.length === 0) {
+      onNotify('warning', 'Load CSV sources first before running mapping.');
+      return;
+    }
+    setAiBusy(true);
+    setActiveStep(2);
+    const result = await suggestColumnMappings(
+      loadedList,
+      apiKey,
+      settings.demoMode
+    );
+    setMappings(result.mappings);
+    setMappingNotice(result.notice);
+    setAiBusy(false);
+    onLogEvent(
+      result.usedAi ? 'AI_SCHEMA_MAPPED' : 'HEURISTIC_SCHEMA_MAPPED',
+      result.notice,
+      result.usedAi ? 'security' : 'info'
+    );
+    onNotify(result.usedAi ? 'success' : 'info', result.notice);
+  };
+
+  const handleOverrideMapping = (
+    mappingId: string,
+    newField: CanonicalField
+  ) => {
+    setMappings((prev) =>
+      prev.map((m) => {
+        if (m.id !== mappingId) return m;
+        onLogEvent(
+          'SCHEMA_OVERRIDE',
+          `Mapped ${m.rawHeader} → ${CANONICAL_FIELD_LABELS[newField]} (${m.confidence}% AI confidence).`,
+          'warning'
+        );
+        return { ...m, canonicalField: newField, overridden: true };
+      })
+    );
+  };
+
+  const handleRunAudit = () => {
+    if (!datasets.ledger || !datasets.processor || !datasets.bank) {
+      onNotify(
+        'warning',
+        'Please load all 3 CSV sources (Internal Ledger, Processor Report, and Bank Statement).'
+      );
+      return;
+    }
+    setRunning(true);
+    setActiveStep(3);
+    window.setTimeout(() => {
+      const created = runThreeWayReconciliation({
+        batchId: batchId.trim() || `Q4-2026-R${existingBatchCount + 1}`,
+        title: batchTitle.trim() || 'Custom 3-Way Audit Run',
+        ledger: datasets.ledger!,
+        processor: datasets.processor!,
+        bank: datasets.bank!,
+        mappings,
+        rules,
+      });
+      setRunning(false);
+      onBatchCreated(created);
+    }, 180);
+  };
+
+  const dropzoneConfig: Array<{
+    source: ReconciliationSource;
+    title: string;
+    subtitle: string;
+    icon: string;
+    iconColor: string;
+  }> = [
+    {
+      source: 'ledger',
+      title: '1. Internal Ledger CSV',
+      subtitle: 'ERP order & payout ledger exports.',
+      icon: 'upload_file',
+      iconColor: 'text-light-primary',
+    },
+    {
+      source: 'processor',
+      title: '2. Payment Processor Report',
+      subtitle: 'Stripe, Chapa, Telebirr, or CBEBirr.',
+      icon: 'credit_card',
+      iconColor: 'text-light-secondary',
+    },
+    {
+      source: 'bank',
+      title: '3. Batched Bank Statement',
+      subtitle: 'Chase / Commercial Bank settlement feed.',
+      icon: 'account_balance',
+      iconColor: 'text-light-on-surface-variant',
+    },
+  ];
+
+  // Prioritize key canonical rows first so table stays super crisp
+  const displayedMappings = [...mappings].sort((a, b) => {
+    const aIgnored = a.canonicalField === 'ignore' ? 1 : 0;
+    const bIgnored = b.canonicalField === 'ignore' ? 1 : 0;
+    if (aIgnored !== bIgnored) return aIgnored - bIgnored;
+    return b.confidence - a.confidence;
+  });
+
+  return (
+    <main className="flex-1 max-w-7xl w-full mx-auto px-gutter-lg sm:px-gutter-xl py-section flex flex-col gap-gutter-xl">
+      {/* Header */}
+      <section className="flex flex-col md:flex-row md:items-center md:justify-between gap-gutter-lg">
+        <div className="flex flex-col gap-gutter-xs">
+          <h1 className="font-headline text-headline-lg text-light-on-surface text-balance">
+            New 3-Way Audit &amp; Column Mapping Wizard
+          </h1>
+          <p className="font-body text-body-md text-light-on-surface-variant text-pretty max-w-prose">
+            Upload three settlement sources, normalize schemas with client-side
+            Gemini AI, and execute deterministic matching rules.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-gutter-md shrink-0">
+          <button
+            type="button"
+            onClick={handleLoadSample}
+            className="inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-gutter-sm rounded-sm bg-light-surface text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container-low transition-colors duration-120 ease-out"
+          >
+            <span
+              className="material-symbols-outlined text-title-md"
+              aria-hidden="true"
+            >
+              dataset
+            </span>
+            <span className="font-label text-label-lg">
+              Load Sample Dataset
+            </span>
+          </button>
+        </div>
+      </section>
+
+      {/* Synthetic-Data Privacy Warning Banner */}
+      <aside
+        role="alert"
+        className="bg-status-warning-container border border-light-outline-variant rounded-lg p-gutter-lg flex items-start gap-gutter-md"
+      >
+        <span
+          className="material-symbols-outlined text-title-lg text-on-status-warning-container shrink-0"
+          aria-hidden="true"
+        >
+          shield
+        </span>
+        <div className="flex flex-col gap-gutter-xs">
+          <h2 className="font-title text-title-md text-on-status-warning-container">
+            Synthetic Data &amp; Browser-Only Privacy Notice
+          </h2>
+          <p className="font-body text-body-sm text-on-status-warning-container text-pretty">
+            Use synthetic sample files only — do not upload real bank statements,
+            PII, or credentials. All CSV parsing runs locally in your browser;
+            Gemini schema normalization uses your own client-side API key when
+            enabled.
+          </p>
+        </div>
+      </aside>
+
+      {/* 3-Step Stepper */}
+      <nav
+        aria-label="Audit wizard steps"
+        className="bg-light-surface border border-light-outline-variant rounded-lg p-gutter-lg"
+      >
+        <ol className="grid grid-cols-1 md:grid-cols-3 gap-gutter-md">
+          {[
+            { num: 1 as const, label: 'Upload 3 Sources' },
+            { num: 2 as const, label: 'AI Column & Schema Normalization' },
+            { num: 3 as const, label: 'Match Rules & Run' },
+          ].map((step) => {
+            const isActive = activeStep === step.num;
+            return (
+              <li key={step.num}>
+                <button
+                  type="button"
+                  onClick={() => setActiveStep(step.num)}
+                  className={`w-full flex items-center gap-gutter-md p-gutter-sm rounded border transition-colors duration-120 ease-out text-left ${
+                    isActive
+                      ? 'bg-light-primary-container border-light-outline-variant'
+                      : 'bg-light-surface-container-low border-light-outline-variant hover:bg-light-surface-container'
+                  }`}
+                >
+                  <span className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-light-primary text-light-on-primary font-label text-label-md shrink-0">
+                    {step.num}
+                  </span>
+                  <div className="flex flex-col">
+                    <span
+                      className={`font-label text-label-sm ${
+                        isActive
+                          ? 'text-light-on-primary-container'
+                          : 'text-light-on-surface-variant'
+                      }`}
+                    >
+                      Step {step.num}
+                    </span>
+                    <span
+                      className={`font-title text-title-md ${
+                        isActive
+                          ? 'text-light-on-primary-container'
+                          : 'text-light-on-surface'
+                      }`}
+                    >
+                      {step.label}
+                    </span>
+                  </div>
+                </button>
+              </li>
+            );
+          })}
+        </ol>
+      </nav>
+
+      {/* Step 1: 3 Source Dropzones */}
+      <section
+        aria-label="Upload 3 sources"
+        className="grid grid-cols-1 lg:grid-cols-3 gap-gutter-lg items-stretch"
+      >
+        {dropzoneConfig.map((cfg) => {
+          const ds = datasets[cfg.source];
+          const isDrag = dragTarget === cfg.source;
+          return (
+            <article
+              key={cfg.source}
+              className="h-full bg-light-surface border border-light-outline-variant rounded-lg p-gutter-xl flex flex-col justify-between gap-gutter-md"
+            >
+              <div className="flex flex-col gap-gutter-sm">
+                <div className="flex items-center justify-between gap-gutter-sm">
+                  <span className="font-title text-title-md text-light-on-surface">
+                    {cfg.title}
+                  </span>
+                  {ds ? (
+                    <StatusPill tone="success">
+                      {ds.isSample ? 'Sample Loaded' : 'CSV Loaded'}
+                    </StatusPill>
+                  ) : (
+                    <StatusPill tone="neutral">Waiting</StatusPill>
+                  )}
+                </div>
+                <p className="font-body text-body-sm text-light-on-surface-variant">
+                  {cfg.subtitle}
+                </p>
+              </div>
+              <label
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setDragTarget(cfg.source);
+                }}
+                onDragLeave={() => setDragTarget(null)}
+                onDrop={(e) => handleDrop(cfg.source, e)}
+                className={`border border-dashed rounded p-gutter-lg flex flex-col items-center justify-center text-center gap-gutter-xs cursor-pointer transition-colors duration-120 ease-out ${
+                  isDrag
+                    ? 'border-light-primary bg-light-primary-container'
+                    : 'border-light-outline-variant bg-light-surface-container-low hover:border-light-primary'
+                }`}
+              >
+                <span
+                  className={`material-symbols-outlined text-headline-md ${cfg.iconColor}`}
+                  aria-hidden="true"
+                >
+                  {cfg.icon}
+                </span>
+                <span className="font-mono text-mono-sm text-light-on-surface break-all">
+                  {ds ? ds.fileName : 'Drop CSV or click to browse'}
+                </span>
+                <span className="font-body text-body-sm text-light-on-surface-variant tabular-nums">
+                  {ds
+                    ? `${ds.rows.length.toLocaleString()} ${
+                        cfg.source === 'bank' ? 'batch deposits' : 'rows'
+                      } · ${formatFileSize(ds.sizeBytes)}`
+                    : 'RFC-4180 UTF-8 CSV'}
+                </span>
+                <input
+                  type="file"
+                  accept=".csv,text/csv"
+                  onChange={(e) => handleFileChange(cfg.source, e)}
+                  className="sr-only"
+                />
+              </label>
+              {ds && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    downloadCsv(
+                      ds.fileName,
+                      ds.headers,
+                      ds.rows.map((r) => ds.headers.map((h) => r[h] ?? ''))
+                    );
+                    onNotify('info', `Downloaded ${ds.fileName}`);
+                  }}
+                  className="self-end inline-flex items-center gap-gutter-xs font-label text-label-sm text-light-primary hover:underline"
+                >
+                  <span
+                    className="material-symbols-outlined text-title-md"
+                    aria-hidden="true"
+                  >
+                    download
+                  </span>
+                  <span>Download CSV template</span>
+                </button>
+              )}
+            </article>
+          );
+        })}
+      </section>
+
+      {/* Step 2: AI Column & Schema Normalization Table */}
+      <section
+        aria-label="Schema mapping preview"
+        className="bg-light-surface border border-light-outline-variant rounded-lg overflow-hidden"
+      >
+        <header className="px-gutter-xl py-gutter-lg border-b border-light-outline-variant flex flex-col sm:flex-row sm:items-center sm:justify-between gap-gutter-md">
+          <div>
+            <h2 className="font-title text-title-lg text-light-on-surface">
+              AI Column &amp; Schema Normalization
+            </h2>
+            <p className="font-body text-body-sm text-light-on-surface-variant">
+              {mappingNotice ||
+                'Raw CSV headers mapped to canonical reconciliation fields. Override any mapping below.'}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-gutter-sm shrink-0">
+            <button
+              type="button"
+              disabled={aiBusy}
+              onClick={handleAiNormalize}
+              className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-sm bg-light-surface text-light-primary border border-light-outline-variant hover:bg-light-primary-container transition-colors duration-120 ease-out font-label text-label-md disabled:opacity-60"
+            >
+              <span
+                className="material-symbols-outlined text-title-md"
+                aria-hidden="true"
+              >
+                {aiBusy ? 'progress_activity' : 'auto_awesome'}
+              </span>
+              <span>
+                {aiBusy
+                  ? 'Normalizing...'
+                  : settings.demoMode || !apiKey
+                  ? 'Re-run Heuristic Map'
+                  : 'Normalize with Gemini'}
+              </span>
+            </button>
+            <StatusPill tone="info" bordered>
+              <span
+                className="material-symbols-outlined text-title-md"
+                aria-hidden="true"
+              >
+                auto_awesome
+              </span>
+              <span className="tabular-nums">
+                {mappedCount} / {mappings.length} Fields Mapped
+              </span>
+            </StatusPill>
+          </div>
+        </header>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse">
+            <thead className="bg-light-surface-container-low border-b border-light-outline-variant">
+              <tr>
+                <th
+                  scope="col"
+                  className="px-gutter-lg py-gutter-md font-label text-label-md text-light-on-surface-variant"
+                >
+                  Source File
+                </th>
+                <th
+                  scope="col"
+                  className="px-gutter-lg py-gutter-md font-label text-label-md text-light-on-surface-variant"
+                >
+                  Raw CSV Header
+                </th>
+                <th
+                  scope="col"
+                  className="px-gutter-lg py-gutter-md font-label text-label-md text-light-on-surface-variant"
+                >
+                  Sample Value
+                </th>
+                <th
+                  scope="col"
+                  className="px-gutter-lg py-gutter-md font-label text-label-md text-light-on-surface-variant"
+                >
+                  Canonical Field
+                </th>
+                <th
+                  scope="col"
+                  className="px-gutter-lg py-gutter-md font-label text-label-md text-light-on-surface-variant text-right"
+                >
+                  Confidence
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-light-outline-variant">
+              {displayedMappings.map((m) => (
+                <tr
+                  key={m.id}
+                  className="hover:bg-light-surface-container-low transition-colors duration-120 ease-out"
+                >
+                  <td className="px-gutter-lg py-gutter-md font-body text-body-sm text-light-on-surface whitespace-nowrap">
+                    {SOURCE_LABELS[m.source]}
+                  </td>
+                  <td className="px-gutter-lg py-gutter-md font-mono text-mono-sm text-light-on-surface whitespace-nowrap">
+                    {m.rawHeader}
+                  </td>
+                  <td className="px-gutter-lg py-gutter-md font-mono text-mono-sm text-light-on-surface-variant tabular-nums whitespace-nowrap">
+                    {m.sampleValue || '—'}
+                  </td>
+                  <td className="px-gutter-lg py-gutter-md">
+                    <select
+                      aria-label={`Canonical field for ${m.rawHeader}`}
+                      value={m.canonicalField}
+                      onChange={(e) =>
+                        handleOverrideMapping(
+                          m.id,
+                          e.target.value as CanonicalField
+                        )
+                      }
+                      className="rounded-sm border border-light-outline-variant bg-light-surface px-gutter-md py-gutter-xs font-body text-body-sm text-light-on-surface focus:border-light-primary focus:outline-none focus:ring-1 focus:ring-light-primary"
+                    >
+                      {CANONICAL_OPTIONS.map((opt) => (
+                        <option key={opt} value={opt}>
+                          {CANONICAL_FIELD_LABELS[opt]}
+                        </option>
+                      ))}
+                    </select>
+                  </td>
+                  <td className="px-gutter-lg py-gutter-md text-right">
+                    <StatusPill
+                      tone={
+                        m.overridden
+                          ? 'info'
+                          : m.confidence >= 90
+                          ? 'success'
+                          : 'warning'
+                      }
+                    >
+                      <span className="tabular-nums">
+                        {m.overridden ? 'Manual' : `${m.confidence}%`}
+                      </span>
+                    </StatusPill>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {/* Step 3: Match Rule Controls & Run CTA */}
+      <section
+        aria-label="Matching rules configuration"
+        className="bg-light-surface border border-light-outline-variant rounded-lg p-gutter-xl flex flex-col gap-gutter-lg"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-gutter-md">
+          <div>
+            <h2 className="font-title text-title-lg text-light-on-surface">
+              Match Rules &amp; Tolerances
+            </h2>
+            <p className="font-body text-body-sm text-light-on-surface-variant">
+              Configure deterministic matching thresholds before executing the
+              3-way audit.
+            </p>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-sm sm:w-auto w-full">
+            <label className="flex flex-col gap-gutter-xs">
+              <span className="font-label text-label-md text-light-on-surface-variant">
+                Batch ID
+              </span>
+              <input
+                type="text"
+                value={batchId}
+                onChange={(e) => setBatchId(e.target.value)}
+                className="rounded-sm border border-light-outline-variant bg-light-surface px-gutter-md py-gutter-xs font-mono text-mono-sm text-light-on-surface"
+              />
+            </label>
+            <label className="flex flex-col gap-gutter-xs">
+              <span className="font-label text-label-md text-light-on-surface-variant">
+                Batch Title
+              </span>
+              <input
+                type="text"
+                value={batchTitle}
+                onChange={(e) => setBatchTitle(e.target.value)}
+                className="rounded-sm border border-light-outline-variant bg-light-surface px-gutter-md py-gutter-xs font-body text-body-sm text-light-on-surface"
+              />
+            </label>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-gutter-lg">
+          <label className="flex flex-col gap-gutter-xs">
+            <span className="font-label text-label-md text-light-on-surface">
+              Primary Key Strategy
+            </span>
+            <select
+              value={rules.primaryKeyStrategy}
+              onChange={(e) =>
+                setRules((r) => ({
+                  ...r,
+                  primaryKeyStrategy: e.target.value as PrimaryKeyStrategy,
+                }))
+              }
+              className="rounded-sm border border-light-outline-variant bg-light-surface px-gutter-md py-gutter-sm font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none focus:ring-1 focus:ring-light-primary"
+            >
+              <option value="exact_id">Exact Transaction ID</option>
+              <option value="normalized_ref_amount">
+                Normalized Reference + Amount
+              </option>
+              <option value="payout_batch">Payout Batch Grouping</option>
+            </select>
+          </label>
+
+          <label className="flex flex-col gap-gutter-xs">
+            <span className="font-label text-label-md text-light-on-surface">
+              Amount Tolerance ({currency})
+            </span>
+            <input
+              type="number"
+              step="0.01"
+              min="0"
+              value={rules.amountTolerance}
+              onChange={(e) =>
+                setRules((r) => ({
+                  ...r,
+                  amountTolerance: Math.max(
+                    0,
+                    Number.parseFloat(e.target.value) || 0
+                  ),
+                }))
+              }
+              className="rounded-sm border border-light-outline-variant bg-light-surface px-gutter-md py-gutter-sm font-mono text-mono-md text-light-on-surface tabular-nums focus:border-light-primary focus:outline-none focus:ring-1 focus:ring-light-primary"
+            />
+          </label>
+
+          <label className="flex flex-col gap-gutter-xs">
+            <span className="font-label text-label-md text-light-on-surface">
+              Settlement Date Window (± Days)
+            </span>
+            <input
+              type="number"
+              min="0"
+              max="14"
+              value={rules.dateWindowDays}
+              onChange={(e) =>
+                setRules((r) => ({
+                  ...r,
+                  dateWindowDays: Math.min(
+                    14,
+                    Math.max(0, Number.parseInt(e.target.value, 10) || 0)
+                  ),
+                }))
+              }
+              className="rounded-sm border border-light-outline-variant bg-light-surface px-gutter-md py-gutter-sm font-mono text-mono-md text-light-on-surface tabular-nums focus:border-light-primary focus:outline-none focus:ring-1 focus:ring-light-primary"
+            />
+          </label>
+
+          <label className="flex flex-col gap-gutter-xs">
+            <span className="font-label text-label-md text-light-on-surface">
+              Fee Variance Threshold (%)
+            </span>
+            <input
+              type="number"
+              step="0.05"
+              min="0"
+              value={rules.feeVariancePct}
+              onChange={(e) =>
+                setRules((r) => ({
+                  ...r,
+                  feeVariancePct: Math.max(
+                    0,
+                    Number.parseFloat(e.target.value) || 0
+                  ),
+                }))
+              }
+              className="rounded-sm border border-light-outline-variant bg-light-surface px-gutter-md py-gutter-sm font-mono text-mono-md text-light-on-surface tabular-nums focus:border-light-primary focus:outline-none focus:ring-1 focus:ring-light-primary"
+            />
+          </label>
+        </div>
+
+        <footer className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-gutter-md pt-gutter-lg border-t border-light-outline-variant">
+          <span className="font-body text-body-sm text-light-on-surface-variant tabular-nums">
+            {allLoaded
+              ? `Ready to audit ${datasets.ledger!.rows.length.toLocaleString()} ledger rows against ${datasets.processor!.rows.length.toLocaleString()} processor rows & ${datasets.bank!.rows.length.toLocaleString()} bank batches.`
+              : 'Upload all 3 CSV sources or click Load Sample Dataset to run.'}
+          </span>
+          <button
+            type="button"
+            disabled={!allLoaded || running}
+            onClick={handleRunAudit}
+            className="inline-flex items-center justify-center gap-gutter-sm px-gutter-xl py-gutter-sm rounded-sm bg-light-primary text-light-on-primary border border-light-primary hover:bg-light-on-primary-container transition-colors duration-120 ease-out disabled:opacity-50"
+          >
+            <span
+              className="material-symbols-outlined text-title-md"
+              aria-hidden="true"
+            >
+              {running ? 'progress_activity' : 'play_arrow'}
+            </span>
+            <span className="font-label text-label-lg">
+              {running ? 'Running Audit...' : 'Run 3-Way Audit'}
+            </span>
+          </button>
+        </footer>
+      </section>
+    </main>
+  );
+}

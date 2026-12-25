@@ -1,0 +1,55 @@
+{
+  "name": "reconauditor-ai",
+  "version": "1.0.0",
+  "description": "Open-source client-side 3-way payment reconciliation workbench matching Internal Ledger, Payment Processors, and Bank Statements with optional BYOK Gemini schema normalization.",
+  "author": "Micheal Ataklt <matakltm.code@gmail.com>",
+  "license": "MIT",
+  "keywords": [
+    "reconciliation",
+    "fintech",
+    "3-way-matching",
+    "payments",
+    "stripe",
+    "chapa",
+    "telebirr",
+    "cbebirr",
+    "accounting",
+    "audit",
+    "csv",
+    "react",
+    "typescript",
+    "tailwindcss",
+    "byok"
+  ],
+  "type": "module",
+  "scripts": {
+    "dev": "vite --port=3000 --host=0.0.0.0",
+    "build": "vite build",
+    "preview": "vite preview --port=4173",
+    "clean": "rm -rf dist",
+    "typecheck": "tsc --noEmit",
+    "lint": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@google/genai": "^2.4.0",
+    "@tailwindcss/vite": "^4.3.3",
+    "@vitejs/plugin-react": "^6.1.1",
+    "lucide-react": "^0.546.0",
+    "react": "^19.0.1",
+    "react-dom": "^19.0.1",
+    "vite": "^8.3.0",
+    "express": "^4.21.2",
+    "dotenv": "^17.2.3"
+  },
+  "devDependencies": {
+    "@types/node": "^22.14.0",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "autoprefixer": "^10.4.21",
+    "esbuild": "^0.25.0",
+    "tailwindcss": "^4.3.3",
+    "tsx": "^4.21.0",
+    "typescript": "^7.0.2",
+    "@types/express": "^4.17.21"
+  }
+}

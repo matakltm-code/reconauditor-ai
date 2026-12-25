@@ -1,0 +1,617 @@
+import { useEffect, useMemo, useState } from 'react';
+import type {
+  AuditBatch,
+  AuditException,
+  CurrencyCode,
+  ExceptionCategory,
+  ResolutionStatus,
+  ThreeWayLeg,
+  WorkspaceSettings,
+} from '../types';
+import { downloadCsv, formatMoney } from '../lib/formatters';
+import { explainExceptionWithGemini } from '../lib/geminiClient';
+import {
+  ExceptionCategoryPill,
+  ResolutionStatusPill,
+} from '../components/StatusPill';
+
+interface ExceptionsQueueViewProps {
+  batches: AuditBatch[];
+  initialBatchFilter: string | 'all';
+  initialExceptionId: string | null;
+  currency: CurrencyCode;
+  settings: WorkspaceSettings;
+  apiKey: string;
+  onResolveException: (
+    batchId: string,
+    exceptionId: string,
+    status: ResolutionStatus,
+    note: string
+  ) => void;
+  onUpdateExceptionNote: (
+    batchId: string,
+    exceptionId: string,
+    note: string
+  ) => void;
+  onUpdateExceptionAiNote: (
+    batchId: string,
+    exceptionId: string,
+    aiNote: string
+  ) => void;
+  onLogEvent: (
+    eventType: string,
+    details: string,
+    severity: 'info' | 'warning' | 'security'
+  ) => void;
+  onNotify: (tone: 'success' | 'info' | 'warning' | 'danger', text: string) => void;
+}
+
+type QueueTab = 'all_open' | ExceptionCategory | 'resolved';
+
+function legToneClasses(leg: ThreeWayLeg): {
+  card: string;
+  title: string;
+  amount: string;
+  secondary: string;
+  status: string;
+} {
+  if (!leg.present && leg.statusTone === 'danger') {
+    return {
+      card: 'bg-status-danger-container border-light-outline-variant',
+      title: 'text-on-status-danger-container',
+      amount: 'text-on-status-danger-container',
+      secondary: 'text-on-status-danger-container',
+      status: 'text-on-status-danger-container',
+    };
+  }
+  const statusColor =
+    leg.statusTone === 'success'
+      ? 'text-status-success'
+      : leg.statusTone === 'warning'
+      ? 'text-status-warning'
+      : leg.statusTone === 'danger'
+      ? 'text-status-danger'
+      : leg.statusTone === 'info'
+      ? 'text-status-info'
+      : 'text-light-on-surface-variant';
+  return {
+    card: 'bg-light-surface-container-low border-light-outline-variant',
+    title: 'text-light-primary',
+    amount: 'text-light-on-surface',
+    secondary: 'text-light-on-surface-variant',
+    status: statusColor,
+  };
+}
+
+export function ExceptionsQueueView({
+  batches,
+  initialBatchFilter,
+  initialExceptionId,
+  currency,
+  settings,
+  apiKey,
+  onResolveException,
+  onUpdateExceptionNote,
+  onUpdateExceptionAiNote,
+  onLogEvent,
+  onNotify,
+}: ExceptionsQueueViewProps) {
+  const [tab, setTab] = useState<QueueTab>('all_open');
+  const [batchFilter, setBatchFilter] = useState<string>(initialBatchFilter);
+  const [selectedId, setSelectedId] = useState<string | null>(
+    initialExceptionId
+  );
+  const [draftNote, setDraftNote] = useState('');
+  const [explaining, setExplaining] = useState(false);
+
+  const allExceptions = useMemo<AuditException[]>(() => {
+    const src =
+      batchFilter === 'all'
+        ? batches
+        : batches.filter((b) => b.id === batchFilter);
+    return src.flatMap((b) => b.exceptions);
+  }, [batches, batchFilter]);
+
+  const counts = useMemo(() => {
+    const open = allExceptions.filter((e) => e.status === 'open');
+    return {
+      all_open: open.length,
+      unmatched_deposit: open.filter((e) => e.category === 'unmatched_deposit')
+        .length,
+      fee_mismatch: open.filter((e) => e.category === 'fee_mismatch').length,
+      partial_refund: open.filter((e) => e.category === 'partial_refund').length,
+      duplicate: open.filter((e) => e.category === 'duplicate').length,
+      pending_bank_batch: open.filter(
+        (e) => e.category === 'pending_bank_batch'
+      ).length,
+      resolved: allExceptions.filter((e) => e.status !== 'open').length,
+    };
+  }, [allExceptions]);
+
+  const filteredList = useMemo(() => {
+    if (tab === 'resolved') {
+      return allExceptions.filter((e) => e.status !== 'open');
+    }
+    const open = allExceptions.filter((e) => e.status === 'open');
+    if (tab === 'all_open') return open;
+    return open.filter((e) => e.category === tab);
+  }, [allExceptions, tab]);
+
+  const selectedException = useMemo(() => {
+    const fromFiltered = filteredList.find((e) => e.id === selectedId);
+    if (fromFiltered) return fromFiltered;
+    return filteredList[0] ?? null;
+  }, [filteredList, selectedId]);
+
+  useEffect(() => {
+    setDraftNote(selectedException?.resolutionNote ?? '');
+  }, [selectedException?.id, selectedException?.resolutionNote]);
+
+  const selectedBatch = useMemo(() => {
+    if (!selectedException) return null;
+    return batches.find((b) => b.id === selectedException.batchId) ?? null;
+  }, [batches, selectedException]);
+
+  const handleAction = (status: ResolutionStatus) => {
+    if (!selectedException) return;
+    onResolveException(
+      selectedException.batchId,
+      selectedException.id,
+      status,
+      draftNote
+    );
+  };
+
+  const handleExportCsv = () => {
+    downloadCsv(
+      'reconauditor_exceptions_queue.csv',
+      [
+        'Batch ID',
+        'Reference ID',
+        'Channel',
+        'Date',
+        'Category',
+        'Resolution Status',
+        `Delta (${currency})`,
+        'AI Audit Note',
+        'Resolution Note',
+      ],
+      filteredList.map((e) => [
+        e.batchId,
+        e.referenceId,
+        e.channel,
+        e.isoDate,
+        e.category,
+        e.status,
+        e.delta.toFixed(2),
+        e.aiNote,
+        e.resolutionNote,
+      ])
+    );
+    onLogEvent(
+      'REPORT_EXPORTED',
+      `Exported ${filteredList.length} exceptions from Resolution Queue (CSV).`,
+      'info'
+    );
+    onNotify('success', `Exported ${filteredList.length} exception rows to CSV.`);
+  };
+
+  const handleExplainWithAi = async () => {
+    if (!selectedException) return;
+    setExplaining(true);
+    const res = await explainExceptionWithGemini(
+      selectedException,
+      apiKey,
+      settings.demoMode
+    );
+    onUpdateExceptionAiNote(
+      selectedException.batchId,
+      selectedException.id,
+      res.note
+    );
+    setExplaining(false);
+    onNotify(
+      res.usedAi ? 'success' : 'info',
+      res.usedAi
+        ? `Updated AI note for ${selectedException.referenceId} via Gemini.`
+        : 'Demo Mode active — showing pre-computed audit explanation.'
+    );
+  };
+
+  const tabs: Array<{ id: QueueTab; label: string; count: number }> = [
+    { id: 'all_open', label: 'All Open', count: counts.all_open },
+    {
+      id: 'unmatched_deposit',
+      label: 'Unmatched Deposits',
+      count: counts.unmatched_deposit,
+    },
+    { id: 'fee_mismatch', label: 'Fee Mismatches', count: counts.fee_mismatch },
+    {
+      id: 'partial_refund',
+      label: 'Partial Refunds',
+      count: counts.partial_refund,
+    },
+    { id: 'duplicate', label: 'Potential Duplicates', count: counts.duplicate },
+    { id: 'resolved', label: 'Resolved', count: counts.resolved },
+  ];
+
+  return (
+    <main className="flex-1 max-w-7xl w-full mx-auto px-gutter-lg sm:px-gutter-xl py-section flex flex-col gap-gutter-xl">
+      {/* Header */}
+      <section className="flex flex-col md:flex-row md:items-center md:justify-between gap-gutter-lg">
+        <div className="flex flex-col gap-gutter-xs">
+          <h1 className="font-headline text-headline-lg text-light-on-surface">
+            Exceptions &amp; Resolution Queue
+          </h1>
+          <p className="font-body text-body-md text-light-on-surface-variant">
+            Triage unmatched deposits, fee mismatches, partial refunds, and
+            potential duplicates with 3-way row inspection.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-gutter-sm shrink-0">
+          <select
+            aria-label="Filter by batch"
+            value={batchFilter}
+            onChange={(e) => setBatchFilter(e.target.value)}
+            className="rounded-sm border border-light-outline-variant bg-light-surface px-gutter-md py-gutter-sm font-body text-body-sm text-light-on-surface focus:border-light-primary focus:outline-none focus:ring-1 focus:ring-light-primary"
+          >
+            <option value="all">All Batches</option>
+            {batches.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.id}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            onClick={handleExportCsv}
+            className="inline-flex items-center justify-center gap-gutter-xs px-gutter-lg py-gutter-sm rounded-sm bg-light-surface text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container-low transition-colors duration-120 ease-out"
+          >
+            <span
+              className="material-symbols-outlined text-title-md"
+              aria-hidden="true"
+            >
+              download
+            </span>
+            <span className="font-label text-label-lg">
+              Export Exceptions CSV
+            </span>
+          </button>
+        </div>
+      </section>
+
+      {/* Category Tabs */}
+      <section
+        aria-label="Exception categories"
+        className="flex flex-wrap items-center justify-between gap-gutter-md"
+      >
+        <div
+          role="tablist"
+          aria-label="Exception queue filter"
+          className="inline-flex flex-wrap items-center gap-gutter-xs p-gutter-xs bg-light-surface-container rounded border border-light-outline-variant"
+        >
+          {tabs.map((t) => {
+            const active = tab === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setTab(t.id)}
+                className={`px-gutter-md py-gutter-xs rounded-sm font-label text-label-md transition-colors duration-120 ease-out tabular-nums ${
+                  active
+                    ? 'bg-light-surface text-light-on-surface shadow-xs'
+                    : 'text-light-on-surface-variant hover:text-light-on-surface'
+                }`}
+              >
+                {t.label} ({t.count})
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Split Triage Workspace: Queue List + Side-by-Side 3-Way Inspector */}
+      <section className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-xl items-start">
+        {/* Left 5/12: Queue Table */}
+        <div className="lg:col-span-5 bg-light-surface border border-light-outline-variant rounded-lg overflow-hidden">
+          {filteredList.length === 0 ? (
+            <div className="p-gutter-xl text-center flex flex-col items-center gap-gutter-sm">
+              <span
+                className="material-symbols-outlined text-headline-lg text-status-success"
+                aria-hidden="true"
+              >
+                task_alt
+              </span>
+              <p className="font-title text-title-md text-light-on-surface">
+                No exceptions in this queue.
+              </p>
+              <p className="font-body text-body-sm text-light-on-surface-variant">
+                Switch tabs or batches to review other records.
+              </p>
+            </div>
+          ) : (
+            <div className="overflow-x-auto max-h-[640px] overflow-y-auto">
+              <table className="w-full text-left border-collapse">
+                <thead className="bg-light-surface-container-low border-b border-light-outline-variant sticky top-0">
+                  <tr>
+                    <th
+                      scope="col"
+                      className="px-gutter-md py-gutter-md font-label text-label-md text-light-on-surface-variant"
+                    >
+                      Reference
+                    </th>
+                    <th
+                      scope="col"
+                      className="px-gutter-md py-gutter-md font-label text-label-md text-light-on-surface-variant"
+                    >
+                      Category
+                    </th>
+                    <th
+                      scope="col"
+                      className="px-gutter-md py-gutter-md font-label text-label-md text-light-on-surface-variant text-right"
+                    >
+                      Delta
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-light-outline-variant">
+                  {filteredList.map((exc) => {
+                    const isSelected = selectedException?.id === exc.id;
+                    return (
+                      <tr
+                        key={exc.id}
+                        aria-selected={isSelected}
+                        onClick={() => setSelectedId(exc.id)}
+                        className={`cursor-pointer transition-colors duration-120 ease-out ${
+                          isSelected
+                            ? 'bg-light-primary-container'
+                            : 'hover:bg-light-surface-container-low'
+                        }`}
+                      >
+                        <td className="px-gutter-md py-gutter-md">
+                          <span
+                            className={`font-mono text-mono-sm block ${
+                              isSelected
+                                ? 'text-light-on-primary-container'
+                                : 'text-light-on-surface'
+                            }`}
+                          >
+                            {exc.referenceId}
+                          </span>
+                          <span
+                            className={`font-body text-body-sm ${
+                              isSelected
+                                ? 'text-light-on-primary-container'
+                                : 'text-light-on-surface-variant'
+                            }`}
+                          >
+                            {exc.channel} · {exc.dateLabel}
+                          </span>
+                        </td>
+                        <td className="px-gutter-md py-gutter-md">
+                          {exc.status !== 'open' ? (
+                            <ResolutionStatusPill status={exc.status} />
+                          ) : (
+                            <ExceptionCategoryPill category={exc.category} />
+                          )}
+                        </td>
+                        <td className="px-gutter-md py-gutter-md text-right whitespace-nowrap">
+                          <span
+                            className={`font-mono text-mono-md tabular-nums ${
+                              exc.category === 'fee_mismatch'
+                                ? 'text-status-warning'
+                                : exc.category === 'partial_refund' ||
+                                  exc.category === 'pending_bank_batch'
+                                ? 'text-light-on-surface'
+                                : 'text-status-danger'
+                            }`}
+                          >
+                            {formatMoney(exc.delta, currency)}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+
+        {/* Right 7/12: Side-by-Side Comparison Inspector */}
+        <aside
+          aria-label="3-Way Comparison Inspector"
+          className="lg:col-span-7 bg-light-surface border border-light-outline-variant rounded-lg p-gutter-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex flex-col gap-gutter-lg"
+        >
+          {!selectedException ? (
+            <div className="py-section text-center flex flex-col items-center gap-gutter-sm">
+              <span
+                className="material-symbols-outlined text-display-md text-light-outline"
+                aria-hidden="true"
+              >
+                compare_arrows
+              </span>
+              <p className="font-title text-title-lg text-light-on-surface">
+                Select an exception to inspect
+              </p>
+              <p className="font-body text-body-sm text-light-on-surface-variant max-w-sm">
+                Compare Internal Ledger, Payment Processor, and Bank Statement
+                legs side-by-side before flagging, writing off, or matching.
+              </p>
+            </div>
+          ) : (
+            <>
+              <header className="flex flex-wrap items-start justify-between gap-gutter-md pb-gutter-md border-b border-light-outline-variant">
+                <div>
+                  <div className="flex flex-wrap items-center gap-gutter-sm">
+                    <span className="font-mono text-mono-md text-light-on-surface">
+                      {selectedException.referenceId}
+                    </span>
+                    <ExceptionCategoryPill category={selectedException.category} />
+                    <ResolutionStatusPill status={selectedException.status} />
+                  </div>
+                  <p className="font-body text-body-sm text-light-on-surface-variant mt-gutter-xs">
+                    Batch {selectedException.batchId} ·{' '}
+                    {selectedException.channel} vs.{' '}
+                    {selectedBatch?.bankLabel ?? 'Bank Settlement'}
+                  </p>
+                </div>
+                <div className="text-right">
+                  <span className="font-label text-label-sm text-light-on-surface-variant block">
+                    Net Variance
+                  </span>
+                  <span
+                    className={`font-headline text-headline-md tabular-nums ${
+                      selectedException.delta < 0
+                        ? selectedException.category === 'fee_mismatch'
+                          ? 'text-status-warning'
+                          : 'text-status-danger'
+                        : 'text-light-on-surface'
+                    }`}
+                  >
+                    {formatMoney(selectedException.delta, currency)}
+                  </span>
+                </div>
+              </header>
+
+              {/* 3-Way Row Comparison Grid */}
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-gutter-md">
+                {[
+                  {
+                    label: '1. Internal Ledger',
+                    leg: selectedException.ledger,
+                    labelAccent: 'text-light-primary',
+                  },
+                  {
+                    label: '2. Payment Processor',
+                    leg: selectedException.processor,
+                    labelAccent: 'text-light-secondary',
+                  },
+                  {
+                    label: '3. Bank Statement',
+                    leg: selectedException.bank,
+                    labelAccent:
+                      !selectedException.bank.present &&
+                      selectedException.bank.statusTone === 'danger'
+                        ? 'text-on-status-danger-container'
+                        : 'text-light-on-surface-variant',
+                  },
+                ].map(({ label, leg, labelAccent }) => {
+                  const cls = legToneClasses(leg);
+                  return (
+                    <div
+                      key={label}
+                      className={`p-gutter-md rounded border flex flex-col gap-gutter-xs ${cls.card}`}
+                    >
+                      <span className={`font-label text-label-sm ${labelAccent}`}>
+                        {label}
+                      </span>
+                      <span
+                        className={`font-title text-title-lg tabular-nums ${cls.amount}`}
+                      >
+                        {leg.amount !== null
+                          ? formatMoney(leg.amount, currency)
+                          : '—'}
+                        {label.startsWith('2.') && leg.present ? ' net' : ''}
+                      </span>
+                      <span
+                        className={`font-mono text-mono-sm tabular-nums ${cls.secondary}`}
+                      >
+                        {leg.secondaryLine}
+                      </span>
+                      <span className={`font-body text-body-sm ${cls.status}`}>
+                        {leg.statusLine}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* AI Reason & Analyst Notes */}
+              <div className="p-gutter-md rounded bg-status-info-container border border-light-outline-variant flex items-start justify-between gap-gutter-sm">
+                <div className="flex items-start gap-gutter-sm">
+                  <span
+                    className="material-symbols-outlined text-title-lg text-on-status-info-container shrink-0"
+                    aria-hidden="true"
+                  >
+                    auto_awesome
+                  </span>
+                  <p className="font-body text-body-sm text-on-status-info-container text-pretty">
+                    AI Audit Note: {selectedException.aiNote}
+                  </p>
+                </div>
+                {!settings.demoMode && apiKey && (
+                  <button
+                    type="button"
+                    disabled={explaining}
+                    onClick={handleExplainWithAi}
+                    className="font-label text-label-sm text-light-primary hover:underline shrink-0 disabled:opacity-60"
+                  >
+                    {explaining ? 'Analyzing...' : 'Refresh'}
+                  </button>
+                )}
+              </div>
+
+              <label className="flex flex-col gap-gutter-xs">
+                <span className="font-label text-label-md text-light-on-surface">
+                  Resolution &amp; Reason Notes
+                </span>
+                <textarea
+                  rows={2}
+                  value={draftNote}
+                  onChange={(e) => {
+                    setDraftNote(e.target.value);
+                    onUpdateExceptionNote(
+                      selectedException.batchId,
+                      selectedException.id,
+                      e.target.value
+                    );
+                  }}
+                  placeholder="Add finance controller notes for audit trail..."
+                  className="w-full rounded-sm border border-light-outline-variant bg-light-surface px-gutter-md py-gutter-sm font-body text-body-sm text-light-on-surface focus:border-light-primary focus:outline-none focus:ring-1 focus:ring-light-primary"
+                />
+              </label>
+
+              {/* Resolution Actions */}
+              <footer className="flex flex-wrap items-center justify-end gap-gutter-sm pt-gutter-md border-t border-light-outline-variant">
+                <button
+                  type="button"
+                  onClick={() => handleAction('flagged')}
+                  className="inline-flex items-center justify-center gap-gutter-xs px-gutter-md py-gutter-sm rounded-sm bg-light-surface text-status-danger border border-light-outline-variant hover:bg-status-danger-container transition-colors duration-120 ease-out font-label text-label-lg"
+                >
+                  Flag for Finance
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleAction('fee_written_off')}
+                  className="inline-flex items-center justify-center gap-gutter-xs px-gutter-md py-gutter-sm rounded-sm bg-light-surface text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container-low transition-colors duration-120 ease-out font-label text-label-lg"
+                >
+                  Write Off Fee
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleAction('matched')}
+                  className="inline-flex items-center justify-center gap-gutter-xs px-gutter-lg py-gutter-sm rounded-sm bg-light-primary text-light-on-primary border border-light-primary hover:bg-light-on-primary-container transition-colors duration-120 ease-out font-label text-label-lg"
+                >
+                  <span
+                    className="material-symbols-outlined text-title-md"
+                    aria-hidden="true"
+                  >
+                    check
+                  </span>
+                  <span>
+                    {selectedException.status === 'matched'
+                      ? 'Marked Matched'
+                      : 'Mark Matched'}
+                  </span>
+                </button>
+              </footer>
+            </>
+          )}
+        </aside>
+      </section>
+    </main>
+  );
+}

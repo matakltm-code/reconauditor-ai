@@ -1,0 +1,6 @@
+{
+  "name": "ReconAuditor AI",
+  "description": "Enterprise client-side 3-way payment reconciliation workbench matching Internal Ledger, Payment Processors, and Bank Statements with BYOK Gemini schema normalization.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

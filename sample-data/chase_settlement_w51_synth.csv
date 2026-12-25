@@ -1,0 +1,5 @@
+batch_id,credit_posting_date,deposit_amount,bank_name,bank_status
+BCH-4488-CHS,2026-12-14,1330.76,Chase,Cleared
+BCH-4489-CHS,2026-12-15,2411.30,Chase,Cleared
+BCH-4490-CHS,2026-12-17,6712.48,Chase,Cleared
+BCH-4491-CHS,2026-12-18,960.00,Chase,Pending
