@@ -4,6 +4,7 @@ import type {
   CanonicalField,
   ColumnMapping,
   CsvDataset,
+  ReconciliationSource,
 } from '../types';
 import { inferCanonicalMappings } from './reconciliation';
 
@@ -37,9 +38,13 @@ function safeParseJson<T>(rawText: string): T | null {
   }
 }
 
-async function callGeminiDirect(
+type GeminiPart =
+  | { text: string }
+  | { inline_data: { mime_type: string; data: string } };
+
+async function callGeminiParts(
   apiKey: string,
-  prompt: string,
+  parts: GeminiPart[],
   options?: { json?: boolean; timeoutMs?: number; maxRetries?: number }
 ): Promise<{ text: string; latencyMs: number }> {
   const timeoutMs = options?.timeoutMs ?? 12000;
@@ -49,7 +54,7 @@ async function callGeminiDirect(
   let lastError: Error | null = null;
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
     const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+    const timer = globalThis.setTimeout(() => controller.abort(), timeoutMs);
     try {
       const response = await fetch(GEMINI_ENDPOINT, {
         method: 'POST',
@@ -59,13 +64,13 @@ async function callGeminiDirect(
         },
         signal: controller.signal,
         body: JSON.stringify({
-          contents: [{ role: 'user', parts: [{ text: prompt }] }],
+          contents: [{ role: 'user', parts }],
           generationConfig: options?.json
             ? { responseMimeType: 'application/json', temperature: 0.1 }
             : { temperature: 0.2 },
         }),
       });
-      window.clearTimeout(timer);
+      globalThis.clearTimeout(timer);
 
       if (!response.ok) {
         const errBody = await response.text().catch(() => '');
@@ -95,7 +100,7 @@ async function callGeminiDirect(
         latencyMs: Math.round(performance.now() - started),
       };
     } catch (err) {
-      window.clearTimeout(timer);
+      globalThis.clearTimeout(timer);
       const isAbort = err instanceof DOMException && err.name === 'AbortError';
       lastError = new Error(
         isAbort
@@ -112,6 +117,14 @@ async function callGeminiDirect(
   }
 
   throw lastError ?? new Error('Unable to reach Gemini API.');
+}
+
+async function callGeminiDirect(
+  apiKey: string,
+  prompt: string,
+  options?: { json?: boolean; timeoutMs?: number; maxRetries?: number }
+): Promise<{ text: string; latencyMs: number }> {
+  return callGeminiParts(apiKey, [{ text: prompt }], options);
 }
 
 export interface ConnectionTestResult {
@@ -332,5 +345,229 @@ Bank: ${JSON.stringify(exc.bank)}`;
     return { note: res.text || exc.aiNote, usedAi: true };
   } catch {
     return { note: exc.aiNote, usedAi: false };
+  }
+}
+
+export const EXTRACTION_CANONICAL_HEADERS: Array<Exclude<CanonicalField, 'ignore'>> = [
+  'transaction_id',
+  'batch_id',
+  'gross_amount',
+  'net_amount',
+  'processor_fee',
+  'settlement_date',
+  'channel',
+  'status',
+];
+
+export interface MultimodalExtractionInput {
+  source: ReconciliationSource;
+  fileName: string;
+  mimeType: string;
+  base64Data?: string;
+  extractedText?: string;
+  apiKey: string;
+  demoMode: boolean;
+}
+
+export interface MultimodalExtractionResult {
+  ok: boolean;
+  headers: string[];
+  rows: Record<string, string>[];
+  pageCount?: number;
+  latencyMs: number;
+  notice: string;
+  requiresByok?: boolean;
+}
+
+function normalizeExtractedCell(value: unknown): string {
+  if (value === null || value === undefined) return '';
+  if (typeof value === 'string') return value.trim();
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+  return '';
+}
+
+function parseExtractionPayload(
+  rawJsonText: string
+): { headers: string[]; rows: Record<string, string>[]; pageCount?: number } | null {
+  const parsed = safeParseJson<
+    | Array<Record<string, unknown>>
+    | {
+        headers?: unknown;
+        rows?: unknown;
+        pageCount?: unknown;
+      }
+  >(rawJsonText);
+
+  if (!parsed) return null;
+
+  let rawRows: Array<Record<string, unknown>> = [];
+  let pageCount: number | undefined;
+  let declaredHeaders: string[] = [];
+
+  if (Array.isArray(parsed)) {
+    rawRows = parsed.filter(
+      (item): item is Record<string, unknown> =>
+        Boolean(item) && typeof item === 'object' && !Array.isArray(item)
+    );
+  } else if (typeof parsed === 'object') {
+    if (Array.isArray(parsed.rows)) {
+      rawRows = parsed.rows.filter(
+        (item): item is Record<string, unknown> =>
+          Boolean(item) && typeof item === 'object' && !Array.isArray(item)
+      );
+    }
+    if (Array.isArray(parsed.headers)) {
+      declaredHeaders = parsed.headers
+        .map((h) => normalizeExtractedCell(h))
+        .filter((h) => h.length > 0);
+    }
+    if (typeof parsed.pageCount === 'number' && Number.isFinite(parsed.pageCount)) {
+      pageCount = Math.max(1, Math.round(parsed.pageCount));
+    }
+  }
+
+  if (rawRows.length === 0) return null;
+
+  const discoveredKeys = new Set<string>(declaredHeaders);
+  for (const row of rawRows) {
+    for (const key of Object.keys(row)) {
+      if (key.trim().length > 0) discoveredKeys.add(key.trim());
+    }
+  }
+
+  // Prefer canonical ordering first, then preserve any extra columns returned
+  const orderedHeaders: string[] = [];
+  for (const h of EXTRACTION_CANONICAL_HEADERS) {
+    if (discoveredKeys.has(h)) {
+      orderedHeaders.push(h);
+      discoveredKeys.delete(h);
+    }
+  }
+  for (const h of discoveredKeys) {
+    orderedHeaders.push(h);
+  }
+
+  const normalizedRows: Record<string, string>[] = [];
+  for (const row of rawRows) {
+    const out: Record<string, string> = {};
+    let hasValue = false;
+    for (const h of orderedHeaders) {
+      const val = normalizeExtractedCell(row[h]);
+      out[h] = val;
+      if (val.length > 0) hasValue = true;
+    }
+    if (hasValue) normalizedRows.push(out);
+  }
+
+  if (normalizedRows.length === 0 || orderedHeaders.length === 0) return null;
+  return { headers: orderedHeaders, rows: normalizedRows, pageCount };
+}
+
+/**
+ * Extracts structured reconciliation rows from scanned PDFs, image statements,
+ * or unstructured document text strictly using the user's browser-stored BYOK key.
+ * Never sends files or API keys to an application backend.
+ */
+export async function extractStatementRowsWithGemini(
+  input: MultimodalExtractionInput
+): Promise<MultimodalExtractionResult> {
+  if (input.demoMode || !input.apiKey.trim()) {
+    return {
+      ok: false,
+      headers: [],
+      rows: [],
+      latencyMs: 0,
+      requiresByok: true,
+      notice:
+        'BYOK Gemini API key is required for scanned PDF, image, or unstructured document extraction.',
+    };
+  }
+
+  const roleHint =
+    input.source === 'ledger'
+      ? 'Internal ERP Ledger export'
+      : input.source === 'processor'
+      ? 'Payment Processor settlement report (e.g., Stripe, Chapa, Telebirr, CBEBirr)'
+      : 'Bank settlement statement';
+
+  const schemaPrompt = `You are a high-precision financial statement parser.
+Extract every transaction or settlement batch row from this ${roleHint} (${input.fileName}).
+Return ONLY strict JSON matching this schema:
+{
+  "pageCount": number,
+  "rows": [
+    {
+      "transaction_id": "string (order/txn/ref id, or empty string)",
+      "batch_id": "string (payout/deposit/batch id, or empty string)",
+      "gross_amount": "string numeric without currency symbol (e.g. 1250.00)",
+      "net_amount": "string numeric without currency symbol",
+      "processor_fee": "string numeric without currency symbol",
+      "settlement_date": "YYYY-MM-DD",
+      "channel": "string (Stripe, Chapa, Telebirr, CBEBirr, Chase, etc.)",
+      "status": "string (Settled, Cleared, Pending, Refunded, etc.)"
+    }
+  ]
+}
+Rules:
+- Preserve exact amounts and signs. Do not invent rows or sum totals as transaction rows.
+- Skip headers, footers, page numbers, account balance summaries, and disclaimers.
+- If a column is absent in the document, leave it as "".
+- If no transaction rows exist, return {"pageCount": 1, "rows": []}.`;
+
+  const parts: GeminiPart[] = [];
+  if (input.base64Data) {
+    parts.push({
+      inline_data: {
+        mime_type: input.mimeType,
+        data: input.base64Data,
+      },
+    });
+  }
+  if (input.extractedText) {
+    const truncated = input.extractedText.slice(0, 60000);
+    parts.push({
+      text: `${schemaPrompt}\n\nDocument text:\n${truncated}`,
+    });
+  } else {
+    parts.push({ text: schemaPrompt });
+  }
+
+  try {
+    const res = await callGeminiParts(input.apiKey, parts, {
+      json: true,
+      timeoutMs: 32000,
+      maxRetries: 1,
+    });
+    const payload = parseExtractionPayload(res.text);
+    if (!payload) {
+      return {
+        ok: false,
+        headers: [],
+        rows: [],
+        latencyMs: res.latencyMs,
+        notice:
+          'Gemini did not detect structured transaction rows in this file. Try a clearer image or CSV export.',
+      };
+    }
+
+    return {
+      ok: true,
+      headers: payload.headers,
+      rows: payload.rows,
+      pageCount: payload.pageCount,
+      latencyMs: res.latencyMs,
+      notice: `Extracted ${payload.rows.length} rows via Gemini (${GEMINI_MODEL}) in ${res.latencyMs}ms.`,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      headers: [],
+      rows: [],
+      latencyMs: 0,
+      notice:
+        err instanceof Error
+          ? err.message
+          : 'Multimodal extraction failed. Verify your BYOK Gemini API key and try again.',
+    };
   }
 }

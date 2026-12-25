@@ -31,6 +31,42 @@ export const CANONICAL_FIELD_LABELS: Record<CanonicalField, string> = {
   ignore: 'Ignore Column',
 };
 
+export type ParseStatus =
+  | 'parsed_local'
+  | 'ai_extracted'
+  | 'needs_review'
+  | 'error';
+
+export type FileFormatCategory = 'spreadsheet' | 'document' | 'image';
+
+export type ParserMode =
+  | 'local_csv'
+  | 'local_tsv'
+  | 'local_xlsx'
+  | 'local_docx'
+  | 'local_pdf_text'
+  | 'local_text'
+  | 'local_rtf'
+  | 'gemini_multimodal'
+  | 'gemini_text'
+  | 'sample';
+
+export interface ParsedSourceMeta {
+  format: string;
+  category: FileFormatCategory;
+  parserMode: ParserMode;
+  status: ParseStatus;
+  statusMessage: string;
+  sheetNames?: string[];
+  activeSheet?: string;
+  pageCount?: number;
+  usedAi?: boolean;
+  requiresByok?: boolean;
+  previewLines?: string[];
+  /** Kept strictly in browser memory for multi-sheet switching; never persisted. */
+  rawBuffer?: ArrayBuffer;
+}
+
 export interface CsvDataset {
   source: ReconciliationSource;
   fileName: string;
@@ -38,6 +74,7 @@ export interface CsvDataset {
   headers: string[];
   rows: Record<string, string>[];
   isSample?: boolean;
+  meta?: ParsedSourceMeta;
 }
 
 export interface ColumnMapping {

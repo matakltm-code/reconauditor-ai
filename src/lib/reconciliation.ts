@@ -10,16 +10,78 @@ import type {
 import { formatMonthDay, formatShortDate } from './formatters';
 
 /**
- * Deterministic RFC-4180-friendly CSV parser running strictly in the browser.
+ * Auto-detects the most likely field delimiter across the first non-empty lines
+ * while ignoring delimiters inside double-quoted strings.
+ */
+export function detectDelimiter(text: string): ',' | '\t' | ';' | '|' {
+  const candidates: Array<',' | '\t' | ';' | '|'> = [',', '\t', ';', '|'];
+  const lines = text
+    .replace(/^\uFEFF/, '')
+    .replace(/\r\n/g, '\n')
+    .replace(/\r/g, '\n')
+    .split('\n')
+    .map((l) => l.trim())
+    .filter((l) => l.length > 0)
+    .slice(0, 12);
+
+  if (lines.length === 0) return ',';
+
+  let bestDelim: ',' | '\t' | ';' | '|' = ',';
+  let bestScore = -1;
+
+  for (const delim of candidates) {
+    const counts = lines.map((line) => {
+      let inQuotes = false;
+      let count = 0;
+      for (let i = 0; i < line.length; i++) {
+        const ch = line[i];
+        if (ch === '"') {
+          if (inQuotes && line[i + 1] === '"') {
+            i++;
+          } else {
+            inQuotes = !inQuotes;
+          }
+        } else if (!inQuotes && ch === delim) {
+          count++;
+        }
+      }
+      return count;
+    });
+
+    const nonZero = counts.filter((c) => c > 0);
+    if (nonZero.length === 0) continue;
+
+    const first = counts[0];
+    const consistent = nonZero.filter((c) => c === first).length;
+    const avg = nonZero.reduce((sum, n) => sum + n, 0) / lines.length;
+    const score = consistent * 10 + avg;
+
+    if (score > bestScore) {
+      bestScore = score;
+      bestDelim = delim;
+    }
+  }
+
+  return bestDelim;
+}
+
+/**
+ * Deterministic RFC-4180-friendly delimited text parser (CSV, TSV, semicolon, pipe)
+ * running strictly in the browser.
  */
 export function parseCsvText(
   csvText: string,
   source: ReconciliationSource,
   fileName: string,
   sizeBytes?: number,
-  isSample = false
+  isSample = false,
+  forcedDelimiter?: ',' | '\t' | ';' | '|'
 ): CsvDataset {
-  const normalizedText = csvText.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  const normalizedText = csvText
+    .replace(/^\uFEFF/, '')
+    .replace(/\r\n/g, '\n')
+    .replace(/\r/g, '\n');
+  const delimiter = forcedDelimiter ?? detectDelimiter(normalizedText);
   const rawRows: string[][] = [];
   let row: string[] = [];
   let field = '';
@@ -41,7 +103,7 @@ export function parseCsvText(
     } else {
       if (ch === '"') {
         inQuotes = true;
-      } else if (ch === ',') {
+      } else if (ch === delimiter) {
         row.push(field.trim());
         field = '';
       } else if (ch === '\n') {
