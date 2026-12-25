@@ -95,7 +95,7 @@ ReconAuditor AI gives teams a calm, auditable workspace with:
 ### Installation
 
 ```bash
-git clone https://github.com/micheal-ataklt/reconauditor-ai.git
+git clone https://github.com/matakltm-code/reconauditor-ai.git
 cd reconauditor-ai
 npm install
 ```
@@ -204,6 +204,8 @@ Read [`SECURITY.md`](./SECURITY.md) for vulnerability reporting instructions.
 | `npm run dev` | Start the Vite development server on port `3000` |
 | `npm run typecheck` | Run TypeScript strict type checking (`tsc --noEmit`) |
 | `npm run lint` | Alias for `tsc --noEmit` |
+| `npm test` | Run unit tests via Node test runner and `tsx` |
+| `npm run check` | Run lint, unit tests, and production build together |
 | `npm run build` | Build the production bundle into `dist/` |
 | `npm run preview` | Preview the production build locally on port `4173` |
 | `npm run clean` | Remove the `dist/` build directory |

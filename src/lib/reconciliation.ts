@@ -547,7 +547,50 @@ export function runThreeWayReconciliation(
       continue;
     }
 
-    // 4. Fee discrepancy check
+    // 4. Missing bank batch deposit (cutoff / T+1 timing)
+    if (!bMatch) {
+      unmatchedDelta = round2(unmatchedDelta + lRow.grossAmount);
+      exceptions.push({
+        id: `exc-${batchId}-${exceptions.length + 1}`,
+        batchId,
+        referenceId: lRow.txnId,
+        channel: pMatch.channel || lRow.channel,
+        dateLabel: formatMonthDay(pMatch.date),
+        isoDate: pMatch.date,
+        category: 'unmatched_deposit',
+        delta: -round2(lRow.grossAmount),
+        status: 'open',
+        aiNote: `${pMatch.channel} settled payout batch ${batchKey || 'N/A'} on ${pMatch.date}, but no corresponding bank deposit cleared within the ±${rules.dateWindowDays} day settlement window. Likely post-cutoff T+1 deposit.`,
+        resolutionNote: '',
+        ledger: {
+          present: true,
+          amount: lRow.grossAmount,
+          secondaryLine: lRow.date,
+          statusLine: `Status: ${lRow.status}`,
+          statusTone: 'success',
+          date: lRow.date,
+        },
+        processor: {
+          present: true,
+          amount: pMatch.netAmount,
+          secondaryLine: `Fee: ${pMatch.fee.toFixed(2)} · Batch ${batchKey || 'N/A'}`,
+          statusLine: `Status: ${pMatch.status}`,
+          statusTone: 'success',
+          date: pMatch.date,
+          fee: pMatch.fee,
+        },
+        bank: {
+          present: false,
+          amount: 0,
+          secondaryLine: 'No matching deposit',
+          statusLine: 'Missing in bank feed',
+          statusTone: 'danger',
+        },
+      });
+      continue;
+    }
+
+    // 5. Fee discrepancy check
     const expectedFee = round2(pMatch.grossAmount * getExpectedFeeRate(pMatch.channel || lRow.channel));
     const feeDiff = round2(pMatch.fee - expectedFee);
     const feePctVariance =
@@ -591,57 +634,12 @@ export function runThreeWayReconciliation(
           fee: pMatch.fee,
         },
         bank: {
-          present: Boolean(bMatch),
-          amount: bMatch ? bMatch.netAmount : pMatch.netAmount,
-          secondaryLine: bMatch
-            ? `Batch ${bMatch.batchId} · ${bMatch.date}`
-            : 'Settled net of fee',
-          statusLine: bMatch ? `Status: ${bMatch.status}` : 'Missing bank batch',
-          statusTone: bMatch ? 'success' : 'warning',
-          date: bMatch?.date,
-        },
-      });
-      continue;
-    }
-
-    // 5. Missing bank batch deposit (cutoff / T+1 timing)
-    if (!bMatch) {
-      unmatchedDelta = round2(unmatchedDelta + lRow.grossAmount);
-      exceptions.push({
-        id: `exc-${batchId}-${exceptions.length + 1}`,
-        batchId,
-        referenceId: lRow.txnId,
-        channel: pMatch.channel || lRow.channel,
-        dateLabel: formatMonthDay(pMatch.date),
-        isoDate: pMatch.date,
-        category: 'unmatched_deposit',
-        delta: -round2(lRow.grossAmount),
-        status: 'open',
-        aiNote: `${pMatch.channel} settled payout batch ${batchKey || 'N/A'} on ${pMatch.date}, but no corresponding bank deposit cleared within the ±${rules.dateWindowDays} day settlement window. Likely post-cutoff T+1 deposit.`,
-        resolutionNote: '',
-        ledger: {
           present: true,
-          amount: lRow.grossAmount,
-          secondaryLine: lRow.date,
-          statusLine: `Status: ${lRow.status}`,
+          amount: bMatch.netAmount,
+          secondaryLine: `Batch ${bMatch.batchId} · ${bMatch.date}`,
+          statusLine: `Status: ${bMatch.status}`,
           statusTone: 'success',
-          date: lRow.date,
-        },
-        processor: {
-          present: true,
-          amount: pMatch.netAmount,
-          secondaryLine: `Fee: ${pMatch.fee.toFixed(2)} · Batch ${batchKey || 'N/A'}`,
-          statusLine: `Status: ${pMatch.status}`,
-          statusTone: 'success',
-          date: pMatch.date,
-          fee: pMatch.fee,
-        },
-        bank: {
-          present: false,
-          amount: 0,
-          secondaryLine: 'No matching deposit',
-          statusLine: 'Missing in bank feed',
-          statusTone: 'danger',
+          date: bMatch.date,
         },
       });
       continue;
