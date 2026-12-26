@@ -15,6 +15,7 @@ import {
   ExceptionCategoryPill,
   ResolutionStatusPill,
 } from '../components/StatusPill';
+import { PreviousAuditsDrawer } from '../components/PreviousAuditsDrawer';
 import {
   Button,
   ConfirmDialog,
@@ -46,6 +47,7 @@ interface ExceptionsQueueViewProps {
     exceptionId: string,
     aiNote: string
   ) => void;
+  onStartNewAudit?: () => void;
   onLogEvent: (
     eventType: string,
     details: string,
@@ -101,6 +103,7 @@ export function ExceptionsQueueView({
   onResolveException,
   onUpdateExceptionNote,
   onUpdateExceptionAiNote,
+  onStartNewAudit,
   onLogEvent,
   onNotify,
 }: ExceptionsQueueViewProps) {
@@ -113,6 +116,7 @@ export function ExceptionsQueueView({
   const [explaining, setExplaining] = useState(false);
   const [hideNoise, setHideNoise] = useState(true);
   const [autoAdvance, setAutoAdvance] = useState(true);
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const [pendingAction, setPendingAction] = useState<{
     status: 'fee_written_off' | 'flagged';
     batchId: string;
@@ -308,13 +312,23 @@ export function ExceptionsQueueView({
   ];
 
   return (
-    <main className="flex-1 max-w-7xl w-full mx-auto px-gutter-lg sm:px-gutter-xl py-section flex flex-col gap-gutter-xl">
+    <main className="flex-1 max-w-7xl w-full mx-auto px-gutter-lg sm:px-gutter-xl pt-section pb-28 lg:pb-10 flex flex-col gap-gutter-xl">
       {/* Header */}
       <PageHeader
         title="Exceptions & Resolution Queue"
         description="Triage unmatched deposits, fee mismatches, partial refunds, and potential duplicates with 3-way row inspection."
         actions={
           <div className="flex flex-wrap items-center gap-gutter-sm w-full md:w-auto">
+            {batches.length > 0 && (
+              <Button
+                variant="secondary"
+                icon="history"
+                onClick={() => setDrawerOpen(true)}
+                className="flex-1 sm:flex-none"
+              >
+                Previous Audits ({batches.length})
+              </Button>
+            )}
             <select
               aria-label="Filter by batch"
               value={batchFilter}
@@ -787,6 +801,19 @@ export function ExceptionsQueueView({
             target.note
           );
         }}
+      />
+      <PreviousAuditsDrawer
+        open={drawerOpen}
+        onClose={() => setDrawerOpen(false)}
+        batches={batches}
+        activeBatchId={batchFilter === 'all' ? '' : batchFilter}
+        defaultCurrency={currency}
+        title="Filter by Previous Audit"
+        onSelectBatch={(id) => {
+          setBatchFilter(id);
+          setSelectedId(null);
+        }}
+        onStartNewAudit={onStartNewAudit}
       />
     </main>
   );

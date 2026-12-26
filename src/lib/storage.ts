@@ -17,7 +17,7 @@ const KEYS = {
 } as const;
 
 export const DEFAULT_SETTINGS: WorkspaceSettings = {
-  demoMode: true,
+  demoMode: false,
   storageMode: 'local',
   defaultAmountTolerance: 0.05,
   defaultDateWindowDays: 2,
@@ -106,6 +106,7 @@ export function readWorkspaceSettings(): WorkspaceSettings {
     const raw = window.localStorage.getItem(KEYS.settings);
     const demoOverride = window.localStorage.getItem(KEYS.demoMode);
     const migrated = window.localStorage.getItem('recon_storage_mode_v2');
+    const emptyDefaultMigrated = window.localStorage.getItem('recon_empty_default_v1');
     const hasSessionKey = Boolean(
       window.sessionStorage.getItem(KEYS.geminiKey)?.trim()
     );
@@ -115,24 +116,36 @@ export function readWorkspaceSettings(): WorkspaceSettings {
         parsed.storageMode === 'session' || parsed.storageMode === 'local'
           ? parsed.storageMode
           : DEFAULT_SETTINGS.storageMode;
+      let demoMode =
+        typeof parsed.demoMode === 'boolean'
+          ? parsed.demoMode
+          : demoOverride === 'true';
+
       if (!migrated) {
         if (!hasSessionKey) {
           storageMode = 'local';
         }
         window.localStorage.setItem('recon_storage_mode_v2', '1');
       }
+      if (!emptyDefaultMigrated) {
+        const storedBatchesRaw = window.localStorage.getItem(KEYS.batches);
+        if (!storedBatchesRaw) {
+          demoMode = false;
+        }
+        window.localStorage.setItem('recon_empty_default_v1', '1');
+      }
       return {
         ...DEFAULT_SETTINGS,
         ...parsed,
         storageMode,
-        demoMode:
-          typeof parsed.demoMode === 'boolean'
-            ? parsed.demoMode
-            : demoOverride !== 'false',
+        demoMode,
       };
     }
     if (!migrated) {
       window.localStorage.setItem('recon_storage_mode_v2', '1');
+    }
+    if (!emptyDefaultMigrated) {
+      window.localStorage.setItem('recon_empty_default_v1', '1');
     }
   } catch {
     // Fallback to defaults
@@ -153,14 +166,14 @@ export function saveWorkspaceSettings(settings: WorkspaceSettings): void {
   }
 }
 
-export function readStoredBatches(): AuditBatch[] | null {
+export function readStoredBatches(): AuditBatch[] {
   try {
     const raw = window.localStorage.getItem(KEYS.batches);
-    if (!raw) return null;
+    if (!raw) return [];
     const parsed = JSON.parse(raw) as AuditBatch[];
-    if (!Array.isArray(parsed) || parsed.length === 0) return null;
+    if (!Array.isArray(parsed) || parsed.length === 0) return [];
 
-    const sanitized = parsed
+    return parsed
       .map((batch) => {
         const cleanExceptions = Array.isArray(batch.exceptions)
           ? batch.exceptions.filter((exc) => !isNoiseException(exc))
@@ -175,26 +188,28 @@ export function readStoredBatches(): AuditBatch[] | null {
         };
       })
       .filter((batch) => !isZeroValueUncomputedBatch(batch));
-
-    return sanitized.length > 0 ? sanitized : null;
   } catch {
-    // Fallback to null
+    // Fallback to empty array
   }
-  return null;
+  return [];
 }
 
-export function saveStoredBatches(batches: AuditBatch[]): void {
+export function saveStoredBatches(batches: AuditBatch[]): { ok: boolean; error?: string } {
   try {
     window.localStorage.setItem(KEYS.batches, JSON.stringify(batches));
+    return { ok: true };
   } catch {
-    // Ignore quota errors
+    return {
+      ok: false,
+      error: 'Browser storage quota exceeded — delete older audit runs to free space.',
+    };
   }
 }
 
-export function readStoredLogs(): AuditLogEvent[] | null {
+export function readStoredLogs(): AuditLogEvent[] {
   try {
     const raw = window.localStorage.getItem(KEYS.logs);
-    if (!raw) return null;
+    if (!raw) return [];
     const parsed = JSON.parse(raw) as AuditLogEvent[];
     if (Array.isArray(parsed)) {
       return parsed.filter(
@@ -202,9 +217,9 @@ export function readStoredLogs(): AuditLogEvent[] | null {
       );
     }
   } catch {
-    // Fallback to null
+    // Fallback to empty array
   }
-  return null;
+  return [];
 }
 
 export function saveStoredLogs(logs: AuditLogEvent[]): void {

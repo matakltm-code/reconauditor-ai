@@ -5,7 +5,7 @@ interface FooterProps {
 export function Footer({ onOpenAbout }: FooterProps) {
   return (
     <footer className="no-print border-t border-light-outline-variant bg-light-surface mt-auto">
-      <div className="max-w-7xl mx-auto px-gutter-lg sm:px-gutter-xl pt-gutter-md pb-24 lg:py-gutter-md flex items-center justify-between gap-gutter-md">
+      <div className="max-w-7xl mx-auto px-gutter-lg sm:px-gutter-xl pt-gutter-md pb-[calc(5.25rem+env(safe-area-inset-bottom))] lg:py-gutter-md flex items-center justify-between gap-gutter-md">
         <div className="flex items-center gap-gutter-sm min-w-0">
           <span className="font-headline text-title-md text-light-on-surface whitespace-nowrap">
             ReconAuditor AI

@@ -178,6 +178,11 @@ export interface AuditBatch {
   rules: MatchRules;
   exceptions: AuditException[];
   insights: BatchInsights;
+  currency?: CurrencyCode;
+  periodTag?: string;
+  createdAtIso?: string;
+  isSample?: boolean;
+  parentBatchId?: string;
 }
 
 export type LogSeverity = 'info' | 'warning' | 'security';

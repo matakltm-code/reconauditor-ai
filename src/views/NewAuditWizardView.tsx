@@ -227,6 +227,13 @@ export function NewAuditWizardView({
     processor: false,
     bank: false,
   });
+  const [collapsedSources, setCollapsedSources] = useState<
+    Record<ReconciliationSource, boolean>
+  >({
+    ledger: false,
+    processor: false,
+    bank: false,
+  });
   const [previewModal, setPreviewModal] = useState<{
     source: ReconciliationSource;
     fileName: string;
@@ -243,12 +250,47 @@ export function NewAuditWizardView({
 
   const allLoaded = Boolean(datasets.ledger && datasets.processor && datasets.bank);
   const mappedCount = mappings.filter((m) => m.canonicalField !== 'ignore').length;
-  const hasCoreFields =
-    mappings.some((m) => m.canonicalField === 'transaction_id') &&
-    mappings.some(
-      (m) => m.canonicalField === 'gross_amount' || m.canonicalField === 'net_amount'
-    ) &&
-    mappings.some((m) => m.canonicalField === 'settlement_date');
+  const hasTransactionId = mappings.some((m) => m.canonicalField === 'transaction_id');
+  const hasAmountField = mappings.some(
+    (m) => m.canonicalField === 'gross_amount' || m.canonicalField === 'net_amount'
+  );
+  const hasDateField = mappings.some((m) => m.canonicalField === 'settlement_date');
+  const hasCoreFields = hasTransactionId && hasAmountField && hasDateField;
+
+  const missingSources = (
+    ['ledger', 'processor', 'bank'] as ReconciliationSource[]
+  )
+    .filter((source) => !datasets[source])
+    .map((source) => ({ source, label: SOURCE_LABELS[source] }));
+
+  const missingCoreFields: string[] = [];
+  if (!hasTransactionId) missingCoreFields.push('Transaction ID');
+  if (!hasAmountField) missingCoreFields.push('Gross/Net Amount');
+  if (!hasDateField) missingCoreFields.push('Settlement Date');
+
+  const step1Complete = allLoaded;
+  const step2Unlocked = step1Complete;
+  const step2Complete = step1Complete && hasCoreFields;
+  const step3Unlocked = step2Complete;
+
+  const missingSourcesText = missingSources.map((s) => s.label).join(', ');
+  const missingStep2Hint = !step2Unlocked
+    ? `Upload ${missingSourcesText} to unlock mapping.`
+    : '';
+  const missingStep3Hint = !step1Complete
+    ? `Upload ${missingSourcesText} first.`
+    : !hasCoreFields
+    ? `Map ${missingCoreFields.join(', ')} to unlock audit execution.`
+    : '';
+
+  const allGroupsExpanded = (
+    ['ledger', 'processor', 'bank'] as ReconciliationSource[]
+  ).every((k) => expandedGroups[k]);
+
+  const handleToggleAllGroups = () => {
+    const next = !allGroupsExpanded;
+    setExpandedGroups({ ledger: next, processor: next, bank: next });
+  };
 
   const rebuildMappings = (
     nextDatasets: Record<ReconciliationSource, CsvDataset | null>
@@ -279,6 +321,7 @@ export function NewAuditWizardView({
       'Loaded Q4 sample dataset (Ledger, Stripe/Chapa/Telebirr/CBEBirr, and Chase).'
     );
     setSchemaNormalized(false);
+    setCollapsedSources({ ledger: true, processor: true, bank: true });
     setActiveStep(2);
     onLogEvent(
       'SAMPLE_DATASET_LOADED',
@@ -299,13 +342,22 @@ export function NewAuditWizardView({
   const handleUseSampleForSlot = (source: ReconciliationSource) => {
     const sample = createSingleSampleDataset(source);
     const next = { ...datasets, [source]: sample };
+    const nowAllLoaded = Boolean(next.ledger && next.processor && next.bank);
     setDatasets(next);
     setSlotFeedback((prev) => ({ ...prev, [source]: EMPTY_SLOT_FEEDBACK }));
     rebuildMappings(next);
     setSchemaNormalized(false);
-    setActiveStep(2);
+    if (nowAllLoaded) {
+      setCollapsedSources({ ledger: true, processor: true, bank: true });
+      setActiveStep(2);
+    } else {
+      setCollapsedSources((prev) => ({ ...prev, [source]: true }));
+      setActiveStep(1);
+    }
     setMappingNotice(
-      `Loaded sample CSV for ${SOURCE_LABELS[source]}. Review mapped headers below.`
+      nowAllLoaded
+        ? `Loaded sample CSV for ${SOURCE_LABELS[source]}. All 3 sources ready — review mapped headers below.`
+        : `Loaded sample CSV for ${SOURCE_LABELS[source]}. Upload remaining sources to unlock mapping.`
     );
     onLogEvent(
       'SAMPLE_SOURCE_FALLBACK',
@@ -324,6 +376,7 @@ export function NewAuditWizardView({
     });
     setMappings([]);
     setSchemaNormalized(false);
+    setCollapsedSources({ ledger: false, processor: false, bank: false });
     setMappingNotice(
       'All source files cleared. Upload 3 files (CSV, TSV, XLSX, PDF, DOCX, TXT, RTF, or scanned image) or click Load Sample Dataset.'
     );
@@ -351,6 +404,8 @@ export function NewAuditWizardView({
 
     if (result.ok && result.dataset) {
       const next = { ...datasets, [source]: result.dataset };
+      const nowAllLoaded = Boolean(next.ledger && next.processor && next.bank);
+      const hasMultiSheets = (result.dataset.meta?.sheetNames?.length ?? 0) > 1;
       setDatasets(next);
       setSlotFeedback((prev) => ({
         ...prev,
@@ -366,7 +421,20 @@ export function NewAuditWizardView({
       }));
       rebuildMappings(next);
       setSchemaNormalized(false);
-      setActiveStep(2);
+      if (nowAllLoaded) {
+        setCollapsedSources((prev) => ({
+          ledger: prev.ledger || !((next.ledger?.meta?.sheetNames?.length ?? 0) > 1),
+          processor:
+            prev.processor || !((next.processor?.meta?.sheetNames?.length ?? 0) > 1),
+          bank: prev.bank || !((next.bank?.meta?.sheetNames?.length ?? 0) > 1),
+        }));
+        setActiveStep(2);
+      } else {
+        if (!hasMultiSheets) {
+          setCollapsedSources((prev) => ({ ...prev, [source]: true }));
+        }
+        setActiveStep(1);
+      }
       setMappingNotice(
         `${
           result.usedAi ? 'AI-extracted' : 'Parsed locally'
@@ -376,7 +444,11 @@ export function NewAuditWizardView({
           result.pageCount
             ? ` · ${result.pageCount} ${result.pageCount === 1 ? 'page' : 'pages'}`
             : ''
-        }). Review mapped columns below.`
+        }). ${
+          nowAllLoaded
+            ? 'All 3 sources ready — review mapped columns below.'
+            : 'Upload remaining sources to unlock mapping.'
+        }`
       );
       onLogEvent(
         result.usedAi ? 'AI_SOURCE_EXTRACTED' : 'SOURCE_FILE_INGESTED',
@@ -399,6 +471,7 @@ export function NewAuditWizardView({
     }
 
     // Non-blocking fallback for needs_review or error
+    setCollapsedSources((prev) => ({ ...prev, [source]: false }));
     setSlotFeedback((prev) => ({
       ...prev,
       [source]: {
@@ -507,8 +580,8 @@ export function NewAuditWizardView({
   };
 
   const handleAiNormalize = async () => {
-    if (loadedList.length === 0) {
-      onNotify('warning', 'Load source files first before running mapping.');
+    if (!step2Unlocked) {
+      onNotify('warning', missingStep2Hint || 'Upload all 3 source files first.');
       return;
     }
     setAiBusy(true);
@@ -534,6 +607,7 @@ export function NewAuditWizardView({
     mappingId: string,
     newField: CanonicalField
   ) => {
+    if (!step2Unlocked) return;
     setMappings((prev) =>
       prev.map((m) => {
         if (m.id !== mappingId) return m;
@@ -548,10 +622,11 @@ export function NewAuditWizardView({
   };
 
   const handleRunAudit = () => {
-    if (!datasets.ledger || !datasets.processor || !datasets.bank) {
+    if (!step3Unlocked || !datasets.ledger || !datasets.processor || !datasets.bank) {
       onNotify(
         'warning',
-        'Please load all 3 sources (Internal Ledger, Processor Report, and Bank Statement).'
+        missingStep3Hint ||
+          'Complete Steps 1 and 2 before executing the 3-way audit.'
       );
       return;
     }
@@ -626,7 +701,7 @@ export function NewAuditWizardView({
   const byokReady = !settings.demoMode && apiKey.trim().length > 0;
 
   return (
-    <main className="flex-1 max-w-7xl w-full mx-auto px-gutter-lg sm:px-gutter-xl py-section flex flex-col gap-gutter-xl">
+    <main className="flex-1 max-w-7xl w-full mx-auto px-gutter-lg sm:px-gutter-xl pt-section pb-28 lg:pb-10 flex flex-col gap-gutter-xl">
       {/* Header */}
       <PageHeader
         title="New 3-Way Audit & Column Mapping Wizard"
@@ -680,47 +755,60 @@ export function NewAuditWizardView({
         </div>
       </aside>
 
-      {/* 3-Step Stepper */}
+      {/* 3-Step Sequential Stepper + Inline Prerequisite Checklist */}
       <nav
         aria-label="Audit wizard steps"
-        className="bg-light-surface border border-light-outline-variant rounded-lg p-gutter-md sm:p-gutter-lg"
+        className="bg-light-surface border border-light-outline-variant rounded-lg p-gutter-md sm:p-gutter-lg flex flex-col gap-gutter-md"
       >
         <ol className="grid grid-cols-1 md:grid-cols-3 gap-gutter-sm sm:gap-gutter-md">
           {[
             {
               num: 1 as const,
               label: 'Upload 3 Sources',
-              done: allLoaded,
-              meta: allLoaded ? '3 / 3 loaded' : `${loadedList.length} / 3 loaded`,
+              done: step1Complete,
+              locked: false,
+              meta: step1Complete
+                ? '3 / 3 loaded'
+                : `${loadedList.length} / 3 loaded`,
             },
             {
               num: 2 as const,
-              label: 'AI Column & Schema Normalization',
-              done:
-                allLoaded &&
-                hasCoreFields &&
-                (schemaNormalized || activeStep === 3),
-              meta:
-                mappings.length > 0
-                  ? `${mappedCount} / ${mappings.length} mapped`
-                  : 'Waiting for files',
+              label: 'Column & Schema Mapping',
+              done: step2Complete,
+              locked: !step2Unlocked,
+              meta: !step2Unlocked
+                ? 'Locked · needs 3 files'
+                : hasCoreFields
+                ? `${mappedCount} / ${mappings.length} mapped`
+                : `Missing ${missingCoreFields.length} core`,
             },
             {
               num: 3 as const,
-              label: 'Match Rules & Run',
+              label: 'Rules & Run Audit',
               done: false,
-              meta: allLoaded ? 'Ready to execute' : 'Load sources first',
+              locked: !step3Unlocked,
+              meta: !step1Complete
+                ? 'Locked · needs 3 files'
+                : !hasCoreFields
+                ? 'Locked · map core fields'
+                : 'Ready to execute',
             },
           ].map((step) => {
-            const isActive = activeStep === step.num;
+            const isActive = activeStep === step.num && !step.locked;
             const isDone = step.done;
             return (
               <li key={step.num}>
                 <button
                   type="button"
-                  onClick={() => setActiveStep(step.num)}
+                  disabled={step.locked}
+                  onClick={() => {
+                    if (!step.locked) setActiveStep(step.num);
+                  }}
+                  aria-disabled={step.locked}
                   className={`w-full flex items-center gap-gutter-md p-gutter-sm rounded border transition-colors duration-120 ease-out text-left ${
-                    isActive
+                    step.locked
+                      ? 'bg-light-surface-container-low/60 border-light-outline-variant/80 opacity-65 cursor-not-allowed'
+                      : isActive
                       ? 'bg-light-primary-container border-light-primary/40'
                       : isDone
                       ? 'bg-status-success-container/60 border-status-success/30 hover:bg-status-success-container'
@@ -729,14 +817,23 @@ export function NewAuditWizardView({
                 >
                   <span
                     className={`inline-flex items-center justify-center w-7 h-7 rounded-full font-label text-label-md shrink-0 ${
-                      isDone
+                      step.locked
+                        ? 'bg-light-surface-container text-light-on-surface-variant'
+                        : isDone
                         ? 'bg-status-success text-on-status-success'
                         : isActive
                         ? 'bg-light-primary text-light-on-primary'
                         : 'bg-light-surface-container-high text-light-on-surface-variant'
                     }`}
                   >
-                    {isDone ? (
+                    {step.locked ? (
+                      <span
+                        className="material-symbols-outlined text-[15px]"
+                        aria-hidden="true"
+                      >
+                        lock
+                      </span>
+                    ) : isDone ? (
                       <span
                         className="material-symbols-outlined text-[16px]"
                         aria-hidden="true"
@@ -750,7 +847,9 @@ export function NewAuditWizardView({
                   <div className="flex flex-col min-w-0">
                     <span
                       className={`font-label text-label-sm tabular-nums ${
-                        isDone
+                        step.locked
+                          ? 'text-light-on-surface-variant'
+                          : isDone
                           ? 'text-on-status-success-container'
                           : isActive
                           ? 'text-light-on-primary-container'
@@ -761,7 +860,9 @@ export function NewAuditWizardView({
                     </span>
                     <span
                       className={`font-title text-title-md truncate ${
-                        isActive
+                        step.locked
+                          ? 'text-light-on-surface-variant'
+                          : isActive
                           ? 'text-light-on-primary-container'
                           : 'text-light-on-surface'
                       }`}
@@ -774,6 +875,78 @@ export function NewAuditWizardView({
             );
           })}
         </ol>
+
+        {/* Inline Prerequisite Checklist */}
+        <div
+          aria-live="polite"
+          className="pt-gutter-sm border-t border-light-outline-variant flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-gutter-sm sm:gap-gutter-lg text-[12px] font-body"
+        >
+          <span
+            className={`inline-flex items-center gap-1.5 ${
+              step1Complete
+                ? 'text-on-status-success-container'
+                : 'text-light-on-surface-variant'
+            }`}
+          >
+            <span
+              className="material-symbols-outlined text-[15px] shrink-0"
+              aria-hidden="true"
+            >
+              {step1Complete ? 'check_circle' : 'radio_button_unchecked'}
+            </span>
+            <span>
+              {step1Complete
+                ? 'All 3 source files uploaded'
+                : missingStep2Hint}
+            </span>
+          </span>
+
+          <span
+            className={`inline-flex items-center gap-1.5 ${
+              step2Complete
+                ? 'text-on-status-success-container'
+                : 'text-light-on-surface-variant'
+            }`}
+          >
+            <span
+              className="material-symbols-outlined text-[15px] shrink-0"
+              aria-hidden="true"
+            >
+              {step2Complete
+                ? 'check_circle'
+                : step2Unlocked
+                ? 'radio_button_unchecked'
+                : 'lock'}
+            </span>
+            <span>
+              {step2Complete
+                ? 'Required columns mapped (ID, Amount, Date)'
+                : step2Unlocked
+                ? `Map ${missingCoreFields.join(', ')} to unlock run`
+                : 'Core mapping unlocks after 3 files'}
+            </span>
+          </span>
+
+          <span
+            className={`inline-flex items-center gap-1.5 ${
+              step3Unlocked
+                ? 'text-light-primary font-label'
+                : 'text-light-on-surface-variant'
+            }`}
+          >
+            <span
+              className="material-symbols-outlined text-[15px] shrink-0"
+              aria-hidden="true"
+            >
+              {step3Unlocked ? 'play_circle' : 'lock'}
+            </span>
+            <span>
+              {step3Unlocked
+                ? 'Ready to run 3-way audit'
+                : 'Run button unlocks after Step 2'}
+            </span>
+          </span>
+        </div>
       </nav>
 
       {/* Supported Formats Summary Strip */}
@@ -804,10 +977,10 @@ export function NewAuditWizardView({
         </span>
       </section>
 
-      {/* Step 1: 3 Source Dropzones */}
+      {/* Step 1: 3 Source Dropzones (completed cards collapse for shorter mobile scroll) */}
       <section
         aria-label="Upload 3 sources"
-        className="grid grid-cols-1 lg:grid-cols-3 gap-gutter-lg items-stretch"
+        className="grid grid-cols-1 lg:grid-cols-3 gap-gutter-md lg:gap-gutter-lg items-stretch"
       >
         {dropzoneConfig.map((cfg) => {
           const ds = datasets[cfg.source];
@@ -817,6 +990,82 @@ export function NewAuditWizardView({
           const hasMultiSheets = sheetNames.length > 1;
           const formatTag = ds?.meta?.format ?? (ds ? 'CSV' : undefined);
           const pageCount = ds?.meta?.pageCount ?? fb.pageCount;
+          const hasIssue = fb.status === 'needs_review' || fb.status === 'error';
+          const isCompact =
+            Boolean(ds) && !fb.busy && !hasIssue && collapsedSources[cfg.source];
+
+          if (isCompact && ds) {
+            return (
+              <article
+                key={cfg.source}
+                className="bg-light-surface border border-status-success/35 rounded-lg p-gutter-md flex flex-col justify-between gap-gutter-sm"
+              >
+                <div className="flex items-start justify-between gap-gutter-sm">
+                  <div className="min-w-0">
+                    <span className="font-title text-title-md text-light-on-surface leading-snug block truncate">
+                      {cfg.title}
+                    </span>
+                    <span className="font-mono text-[11px] text-light-on-surface-variant break-all block mt-0.5">
+                      {ds.fileName}
+                    </span>
+                  </div>
+                  {renderSlotStatusPill(ds, fb)}
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-gutter-xs text-[12px] font-body text-light-on-surface-variant tabular-nums">
+                  <span>
+                    {ds.rows.length.toLocaleString()}{' '}
+                    {cfg.source === 'bank' ? 'batches' : 'rows'} ·{' '}
+                    {formatFileSize(ds.sizeBytes)}
+                    {formatTag ? ` · ${formatTag}` : ''}
+                    {ds.meta?.activeSheet ? ` · ${ds.meta.activeSheet}` : ''}
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between gap-gutter-sm pt-gutter-xs border-t border-light-outline-variant/70">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setCollapsedSources((prev) => ({
+                        ...prev,
+                        [cfg.source]: false,
+                      }))
+                    }
+                    className="inline-flex items-center gap-1 font-label text-label-sm text-light-primary hover:underline"
+                  >
+                    <span
+                      className="material-symbols-outlined text-[15px]"
+                      aria-hidden="true"
+                    >
+                      swap_horiz
+                    </span>
+                    <span>Change / Expand</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const csvName = ds.fileName.replace(/\.[^.]+$/, '') + '.csv';
+                      downloadCsv(
+                        csvName,
+                        ds.headers,
+                        ds.rows.map((r) => ds.headers.map((h) => r[h] ?? ''))
+                      );
+                      onNotify('info', `Downloaded normalized ${csvName}`);
+                    }}
+                    className="inline-flex items-center gap-1 font-label text-label-sm text-light-on-surface-variant hover:text-light-primary"
+                  >
+                    <span
+                      className="material-symbols-outlined text-[15px]"
+                      aria-hidden="true"
+                    >
+                      download
+                    </span>
+                    <span>CSV</span>
+                  </button>
+                </div>
+              </article>
+            );
+          }
 
           return (
             <article
@@ -828,7 +1077,29 @@ export function NewAuditWizardView({
                   <span className="font-title text-title-md text-light-on-surface leading-snug">
                     {cfg.title}
                   </span>
-                  {renderSlotStatusPill(ds, fb)}
+                  <div className="flex items-center gap-gutter-xs shrink-0">
+                    {renderSlotStatusPill(ds, fb)}
+                    {ds && !fb.busy && !hasIssue && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setCollapsedSources((prev) => ({
+                            ...prev,
+                            [cfg.source]: true,
+                          }))
+                        }
+                        aria-label={`Collapse ${cfg.title}`}
+                        className="inline-flex items-center justify-center w-6 h-6 rounded-sm text-light-on-surface-variant hover:bg-light-surface-container"
+                      >
+                        <span
+                          className="material-symbols-outlined text-[16px]"
+                          aria-hidden="true"
+                        >
+                          unfold_less
+                        </span>
+                      </button>
+                    )}
+                  </div>
                 </div>
                 <p className="font-body text-body-sm text-light-on-surface-variant">
                   {cfg.subtitle}
@@ -923,60 +1194,59 @@ export function NewAuditWizardView({
               )}
 
               {/* Non-blocking Notice for needs_review or error */}
-              {(fb.status === 'needs_review' || fb.status === 'error') &&
-                fb.message && (
-                  <div
-                    role="status"
-                    className={`rounded p-gutter-sm border flex flex-col gap-gutter-xs text-[12px] leading-snug ${
-                      fb.status === 'error'
-                        ? 'bg-status-danger-container border-light-outline-variant text-on-status-danger-container'
-                        : 'bg-status-warning-container border-light-outline-variant text-on-status-warning-container'
-                    }`}
-                  >
-                    <p className="font-body text-pretty">
-                      {fb.fileName ? `${fb.fileName}: ` : ''}
-                      {fb.message}
-                    </p>
-                    <div className="flex flex-wrap items-center gap-gutter-sm pt-0.5">
-                      <button
-                        type="button"
-                        onClick={() => handleUseSampleForSlot(cfg.source)}
-                        className="font-label text-label-sm underline hover:opacity-80"
-                      >
-                        Use Sample Source
-                      </button>
-                      {fb.previewLines && fb.previewLines.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setPreviewModal({
-                              source: cfg.source,
-                              fileName: fb.fileName ?? 'Document',
-                              format: fb.format ?? 'FILE',
-                              message: fb.message ?? '',
-                              lines: fb.previewLines ?? [],
-                            })
-                          }
-                          className="font-label text-label-sm underline hover:opacity-80"
-                        >
-                          Preview Text
-                        </button>
-                      )}
+              {hasIssue && fb.message && (
+                <div
+                  role="status"
+                  className={`rounded p-gutter-sm border flex flex-col gap-gutter-xs text-[12px] leading-snug ${
+                    fb.status === 'error'
+                      ? 'bg-status-danger-container border-light-outline-variant text-on-status-danger-container'
+                      : 'bg-status-warning-container border-light-outline-variant text-on-status-warning-container'
+                  }`}
+                >
+                  <p className="font-body text-pretty">
+                    {fb.fileName ? `${fb.fileName}: ` : ''}
+                    {fb.message}
+                  </p>
+                  <div className="flex flex-wrap items-center gap-gutter-sm pt-0.5">
+                    <button
+                      type="button"
+                      onClick={() => handleUseSampleForSlot(cfg.source)}
+                      className="font-label text-label-sm underline hover:opacity-80"
+                    >
+                      Use Sample Source
+                    </button>
+                    {fb.previewLines && fb.previewLines.length > 0 && (
                       <button
                         type="button"
                         onClick={() =>
-                          setSlotFeedback((prev) => ({
-                            ...prev,
-                            [cfg.source]: EMPTY_SLOT_FEEDBACK,
-                          }))
+                          setPreviewModal({
+                            source: cfg.source,
+                            fileName: fb.fileName ?? 'Document',
+                            format: fb.format ?? 'FILE',
+                            message: fb.message ?? '',
+                            lines: fb.previewLines ?? [],
+                          })
                         }
-                        className="font-label text-label-sm opacity-80 hover:opacity-100 ml-auto"
+                        className="font-label text-label-sm underline hover:opacity-80"
                       >
-                        Dismiss
+                        Preview Text
                       </button>
-                    </div>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSlotFeedback((prev) => ({
+                          ...prev,
+                          [cfg.source]: EMPTY_SLOT_FEEDBACK,
+                        }))
+                      }
+                      className="font-label text-label-sm opacity-80 hover:opacity-100 ml-auto"
+                    >
+                      Dismiss
+                    </button>
                   </div>
-                )}
+                </div>
+              )}
 
               {/* Footer metadata / Download normalized CSV */}
               <div className="flex items-center justify-between gap-gutter-sm min-h-[20px]">
@@ -1024,24 +1294,56 @@ export function NewAuditWizardView({
       {/* Step 2: AI Column & Schema Normalization Table */}
       <section
         aria-label="Schema mapping preview"
-        className="bg-light-surface border border-light-outline-variant rounded-lg overflow-hidden"
+        className={`bg-light-surface border border-light-outline-variant rounded-lg overflow-hidden ${
+          !step2Unlocked ? 'opacity-90' : ''
+        }`}
       >
         <header className="px-gutter-lg sm:px-gutter-xl py-gutter-lg border-b border-light-outline-variant flex flex-col sm:flex-row sm:items-center sm:justify-between gap-gutter-md">
           <div>
-            <h2 className="font-title text-title-lg text-light-on-surface">
-              AI Column &amp; Schema Normalization
-            </h2>
+            <div className="flex items-center gap-gutter-sm">
+              <h2 className="font-title text-title-lg text-light-on-surface">
+                AI Column &amp; Schema Normalization
+              </h2>
+              {!step2Unlocked && (
+                <StatusPill tone="neutral">
+                  <span
+                    className="material-symbols-outlined text-[13px]"
+                    aria-hidden="true"
+                  >
+                    lock
+                  </span>
+                  <span>Step 2 Locked</span>
+                </StatusPill>
+              )}
+            </div>
             <p className="font-body text-body-sm text-light-on-surface-variant">
-              {mappingNotice ||
-                'Detected headers from uploaded spreadsheets, documents, and images mapped to canonical reconciliation fields. Override any mapping below.'}
+              {!step2Unlocked
+                ? missingStep2Hint
+                : mappingNotice ||
+                  'Detected headers from uploaded spreadsheets, documents, and images mapped to canonical reconciliation fields. Override any mapping below.'}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-gutter-sm shrink-0">
+            {step2Unlocked && displayedMappings.length > 0 && (
+              <button
+                type="button"
+                onClick={handleToggleAllGroups}
+                className="sm:hidden inline-flex items-center gap-1 px-gutter-sm py-gutter-xs rounded-sm bg-light-surface-container-low text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container font-label text-label-sm"
+              >
+                <span
+                  className="material-symbols-outlined text-[15px]"
+                  aria-hidden="true"
+                >
+                  {allGroupsExpanded ? 'unfold_less' : 'unfold_more'}
+                </span>
+                <span>{allGroupsExpanded ? 'Collapse All' : 'Expand All'}</span>
+              </button>
+            )}
             <button
               type="button"
-              disabled={aiBusy}
+              disabled={aiBusy || !step2Unlocked}
               onClick={handleAiNormalize}
-              className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-sm bg-light-surface text-light-primary border border-light-outline-variant hover:bg-light-primary-container transition-colors duration-120 ease-out font-label text-label-md disabled:opacity-60"
+              className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-sm bg-light-surface text-light-primary border border-light-outline-variant hover:bg-light-primary-container transition-colors duration-120 ease-out font-label text-label-md disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <span
                 className="material-symbols-outlined text-title-md"
@@ -1057,7 +1359,7 @@ export function NewAuditWizardView({
                   : 'Normalize with Gemini'}
               </span>
             </button>
-            <StatusPill tone="info" bordered>
+            <StatusPill tone={step2Unlocked ? 'info' : 'neutral'} bordered>
               <span
                 className="material-symbols-outlined text-title-md"
                 aria-hidden="true"
@@ -1071,7 +1373,13 @@ export function NewAuditWizardView({
           </div>
         </header>
 
-        {displayedMappings.length === 0 ? (
+        {!step2Unlocked ? (
+          <EmptyState
+            icon="lock"
+            title="Step 2 locked until all 3 sources are uploaded"
+            description={missingStep2Hint}
+          />
+        ) : displayedMappings.length === 0 ? (
           <EmptyState
             icon="table_rows"
             title="No source headers loaded yet"
@@ -1313,6 +1621,23 @@ export function NewAuditWizardView({
                 </tbody>
               </table>
             </div>
+            <footer className="px-gutter-lg sm:px-gutter-xl py-gutter-md border-t border-light-outline-variant bg-light-surface-container-low/50 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-gutter-sm">
+              <span className="font-body text-[12px] text-light-on-surface-variant">
+                {step2Complete
+                  ? 'Core columns mapped (Transaction ID, Amount, Date). Ready for match rules.'
+                  : `Missing required mapping: ${missingCoreFields.join(', ')}.`}
+              </span>
+              {step2Complete && activeStep < 3 && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  icon="arrow_downward"
+                  onClick={() => setActiveStep(3)}
+                >
+                  Continue to Match Rules
+                </Button>
+              )}
+            </footer>
           </>
         )}
       </section>
@@ -1320,16 +1645,32 @@ export function NewAuditWizardView({
       {/* Step 3: Match Rule Controls & Run CTA */}
       <section
         aria-label="Matching rules configuration"
-        className="bg-light-surface border border-light-outline-variant rounded-lg p-gutter-lg sm:p-gutter-xl flex flex-col gap-gutter-lg"
+        className={`bg-light-surface border border-light-outline-variant rounded-lg p-gutter-lg sm:p-gutter-xl flex flex-col gap-gutter-lg ${
+          !step3Unlocked ? 'opacity-90' : ''
+        }`}
       >
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-gutter-md">
           <div>
-            <h2 className="font-title text-title-lg text-light-on-surface">
-              Match Rules &amp; Tolerances
-            </h2>
+            <div className="flex items-center gap-gutter-sm">
+              <h2 className="font-title text-title-lg text-light-on-surface">
+                Match Rules &amp; Tolerances
+              </h2>
+              {!step3Unlocked && (
+                <StatusPill tone="neutral">
+                  <span
+                    className="material-symbols-outlined text-[13px]"
+                    aria-hidden="true"
+                  >
+                    lock
+                  </span>
+                  <span>Step 3 Locked</span>
+                </StatusPill>
+              )}
+            </div>
             <p className="font-body text-body-sm text-light-on-surface-variant">
-              Configure deterministic matching thresholds before executing the
-              3-way audit.
+              {!step3Unlocked
+                ? missingStep3Hint
+                : 'Configure deterministic matching thresholds before executing the 3-way audit.'}
             </p>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-sm sm:w-auto w-full">
@@ -1339,9 +1680,10 @@ export function NewAuditWizardView({
               </span>
               <input
                 type="text"
+                disabled={!step3Unlocked}
                 value={batchId}
                 onChange={(e) => setBatchId(e.target.value)}
-                className="rounded-sm border border-light-outline-variant bg-light-surface px-gutter-md py-gutter-xs font-mono text-mono-sm text-light-on-surface"
+                className="rounded-sm border border-light-outline-variant bg-light-surface px-gutter-md py-gutter-xs font-mono text-mono-sm text-light-on-surface disabled:bg-light-surface-container-low disabled:text-light-on-surface-variant disabled:cursor-not-allowed"
               />
             </label>
             <label className="flex flex-col gap-gutter-xs">
@@ -1350,9 +1692,10 @@ export function NewAuditWizardView({
               </span>
               <input
                 type="text"
+                disabled={!step3Unlocked}
                 value={batchTitle}
                 onChange={(e) => setBatchTitle(e.target.value)}
-                className="rounded-sm border border-light-outline-variant bg-light-surface px-gutter-md py-gutter-xs font-body text-body-sm text-light-on-surface"
+                className="rounded-sm border border-light-outline-variant bg-light-surface px-gutter-md py-gutter-xs font-body text-body-sm text-light-on-surface disabled:bg-light-surface-container-low disabled:text-light-on-surface-variant disabled:cursor-not-allowed"
               />
             </label>
           </div>
@@ -1364,6 +1707,7 @@ export function NewAuditWizardView({
               Primary Key Strategy
             </span>
             <select
+              disabled={!step3Unlocked}
               value={rules.primaryKeyStrategy}
               onChange={(e) =>
                 setRules((r) => ({
@@ -1371,7 +1715,7 @@ export function NewAuditWizardView({
                   primaryKeyStrategy: e.target.value as PrimaryKeyStrategy,
                 }))
               }
-              className="rounded-sm border border-light-outline-variant bg-light-surface px-gutter-md py-gutter-sm font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none focus:ring-1 focus:ring-light-primary"
+              className="rounded-sm border border-light-outline-variant bg-light-surface px-gutter-md py-gutter-sm font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none focus:ring-1 focus:ring-light-primary disabled:bg-light-surface-container-low disabled:text-light-on-surface-variant disabled:cursor-not-allowed"
             >
               <option value="exact_id">Exact Transaction ID</option>
               <option value="normalized_ref_amount">
@@ -1393,6 +1737,7 @@ export function NewAuditWizardView({
                 type="number"
                 step="0.01"
                 min="0"
+                disabled={!step3Unlocked}
                 value={rules.amountTolerance}
                 onChange={(e) =>
                   setRules((r) => ({
@@ -1403,7 +1748,7 @@ export function NewAuditWizardView({
                     ),
                   }))
                 }
-                className="w-full rounded-sm border border-light-outline-variant bg-light-surface pl-gutter-md pr-14 py-gutter-sm font-mono text-mono-md text-light-on-surface tabular-nums focus:border-light-primary focus:outline-none focus:ring-1 focus:ring-light-primary"
+                className="w-full rounded-sm border border-light-outline-variant bg-light-surface pl-gutter-md pr-14 py-gutter-sm font-mono text-mono-md text-light-on-surface tabular-nums focus:border-light-primary focus:outline-none focus:ring-1 focus:ring-light-primary disabled:bg-light-surface-container-low disabled:text-light-on-surface-variant disabled:cursor-not-allowed"
               />
               <span className="absolute right-3 font-mono text-mono-sm text-light-on-surface-variant pointer-events-none">
                 {currency}
@@ -1423,6 +1768,7 @@ export function NewAuditWizardView({
                 type="number"
                 min="0"
                 max="14"
+                disabled={!step3Unlocked}
                 value={rules.dateWindowDays}
                 onChange={(e) =>
                   setRules((r) => ({
@@ -1433,7 +1779,7 @@ export function NewAuditWizardView({
                     ),
                   }))
                 }
-                className="w-full rounded-sm border border-light-outline-variant bg-light-surface pl-gutter-md pr-16 py-gutter-sm font-mono text-mono-md text-light-on-surface tabular-nums focus:border-light-primary focus:outline-none focus:ring-1 focus:ring-light-primary"
+                className="w-full rounded-sm border border-light-outline-variant bg-light-surface pl-gutter-md pr-16 py-gutter-sm font-mono text-mono-md text-light-on-surface tabular-nums focus:border-light-primary focus:outline-none focus:ring-1 focus:ring-light-primary disabled:bg-light-surface-container-low disabled:text-light-on-surface-variant disabled:cursor-not-allowed"
               />
               <span className="absolute right-3 font-mono text-mono-sm text-light-on-surface-variant pointer-events-none">
                 ± days
@@ -1453,6 +1799,7 @@ export function NewAuditWizardView({
                 type="number"
                 step="0.05"
                 min="0"
+                disabled={!step3Unlocked}
                 value={rules.feeVariancePct}
                 onChange={(e) =>
                   setRules((r) => ({
@@ -1463,7 +1810,7 @@ export function NewAuditWizardView({
                     ),
                   }))
                 }
-                className="w-full rounded-sm border border-light-outline-variant bg-light-surface pl-gutter-md pr-10 py-gutter-sm font-mono text-mono-md text-light-on-surface tabular-nums focus:border-light-primary focus:outline-none focus:ring-1 focus:ring-light-primary"
+                className="w-full rounded-sm border border-light-outline-variant bg-light-surface pl-gutter-md pr-10 py-gutter-sm font-mono text-mono-md text-light-on-surface tabular-nums focus:border-light-primary focus:outline-none focus:ring-1 focus:ring-light-primary disabled:bg-light-surface-container-low disabled:text-light-on-surface-variant disabled:cursor-not-allowed"
               />
               <span className="absolute right-3 font-mono text-mono-sm text-light-on-surface-variant pointer-events-none">
                 %
@@ -1477,16 +1824,16 @@ export function NewAuditWizardView({
 
         <footer className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-gutter-md pt-gutter-lg border-t border-light-outline-variant">
           <span className="font-body text-body-sm text-light-on-surface-variant tabular-nums">
-            {allLoaded
+            {step3Unlocked
               ? `Ready to audit ${datasets.ledger!.rows.length.toLocaleString()} ledger rows against ${datasets.processor!.rows.length.toLocaleString()} processor rows & ${datasets.bank!.rows.length.toLocaleString()} bank batches.`
-              : 'Upload all 3 sources or click Load Sample Dataset to run.'}
+              : missingStep3Hint}
           </span>
           <Button
             variant="primary"
             size="lg"
-            icon="play_arrow"
+            icon={step3Unlocked ? 'play_arrow' : 'lock'}
             loading={running}
-            disabled={!allLoaded}
+            disabled={!step3Unlocked}
             onClick={handleRunAudit}
             className="w-full sm:w-auto"
           >

@@ -83,7 +83,7 @@ export function AuditLogsView({
   ];
 
   return (
-    <main className="flex-1 max-w-7xl w-full mx-auto px-gutter-lg sm:px-gutter-xl py-section flex flex-col gap-gutter-xl">
+    <main className="flex-1 max-w-7xl w-full mx-auto px-gutter-lg sm:px-gutter-xl pt-section pb-28 lg:pb-10 flex flex-col gap-gutter-xl">
       {/* Header */}
       <PageHeader
         title="Audit Logs & Activity Trail"

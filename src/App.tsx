@@ -2,7 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   AuditBatch,
   AuditLogEvent,
+  CurrencyCode,
   LogSeverity,
+  MatchRules,
   ResolutionStatus,
   RouteId,
   StorageMode,
@@ -20,11 +22,16 @@ import {
   saveStoredLogs,
   saveWorkspaceSettings,
 } from './lib/storage';
+import {
+  duplicateAuditBatch,
+  rerunBatchWithTolerances,
+} from './lib/batchHistory';
 import { createInitialBatches, createInitialLogs } from './lib/sampleData';
 import { maskApiKey, nowUtcTimestamp } from './lib/formatters';
 import { MobileBottomNav, TopNav } from './components/TopNav';
 import { Footer } from './components/Footer';
 import { ToastBanner, type ToastMessage, type ToastTone } from './components/Toast';
+import { Button, Card, EmptyState } from './components/ui';
 import { AuditRunsHistoryView } from './views/AuditRunsHistoryView';
 import { NewAuditWizardView } from './views/NewAuditWizardView';
 import { ReconciliationDashboardView } from './views/ReconciliationDashboardView';
@@ -49,18 +56,14 @@ function readInitialRoute(): RouteId {
 
 export default function App() {
   const [route, setRoute] = useState<RouteId>(() => readInitialRoute());
-  const [batches, setBatches] = useState<AuditBatch[]>(
-    () => readStoredBatches() ?? createInitialBatches()
-  );
-  const [logs, setLogs] = useState<AuditLogEvent[]>(
-    () => readStoredLogs() ?? createInitialLogs()
-  );
+  const [batches, setBatches] = useState<AuditBatch[]>(() => readStoredBatches());
+  const [logs, setLogs] = useState<AuditLogEvent[]>(() => readStoredLogs());
   const [settings, setSettings] = useState<WorkspaceSettings>(() =>
     readWorkspaceSettings()
   );
   const [apiKey, setApiKey] = useState<string>(() => readStoredApiKey().key);
   const [activeBatchId, setActiveBatchId] = useState<string>(
-    () => (readStoredBatches() ?? createInitialBatches())[0]?.id ?? 'Q4-2026-W51'
+    () => readStoredBatches()[0]?.id ?? ''
   );
   const [queueBatchFilter, setQueueBatchFilter] = useState<string | 'all'>('all');
   const [queueExceptionId, setQueueExceptionId] = useState<string | null>(null);
@@ -68,10 +71,18 @@ export default function App() {
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const toastCounter = useRef(1);
   const toastTimer = useRef<number | null>(null);
+  const quotaWarned = useRef(false);
 
   // Persist batches, logs, and settings locally in the browser
   useEffect(() => {
-    saveStoredBatches(batches);
+    const res = saveStoredBatches(batches);
+    if (!res.ok && res.error && !quotaWarned.current) {
+      quotaWarned.current = true;
+      const id = toastCounter.current++;
+      setToast({ id, tone: 'danger', text: res.error, title: 'Storage Limit' });
+    } else if (res.ok) {
+      quotaWarned.current = false;
+    }
   }, [batches]);
 
   useEffect(() => {
@@ -136,21 +147,27 @@ export default function App() {
   }, [batches, activeBatchId]);
 
   const handleBatchCreated = (newBatch: AuditBatch) => {
+    const enriched: AuditBatch = {
+      ...newBatch,
+      currency: newBatch.currency ?? settings.currency,
+      periodTag: newBatch.periodTag ?? newBatch.periodLabel,
+      createdAtIso: newBatch.createdAtIso ?? new Date().toISOString(),
+    };
     setBatches((prev) => [
-      newBatch,
-      ...prev.filter((b) => b.id !== newBatch.id),
+      enriched,
+      ...prev.filter((b) => b.id !== enriched.id),
     ]);
-    setActiveBatchId(newBatch.id);
+    setActiveBatchId(enriched.id);
     appendLog(
       'AUDIT_RUN_COMPLETED',
-      `Batch ${newBatch.id} reconciled ${newBatch.ledgerRows.toLocaleString()} rows (${newBatch.matchRatePct.toFixed(
+      `Batch ${enriched.id} reconciled ${enriched.ledgerRows.toLocaleString()} rows (${enriched.matchRatePct.toFixed(
         1
-      )}% match rate, ${newBatch.exceptions.length} exceptions).`,
+      )}% match rate, ${enriched.exceptions.length} exceptions).`,
       'info'
     );
     notify(
       'success',
-      `Completed 3-way audit for ${newBatch.id} (${newBatch.matchRatePct.toFixed(
+      `Completed 3-way audit for ${enriched.id} (${enriched.matchRatePct.toFixed(
         1
       )}% match rate).`
     );
@@ -313,12 +330,119 @@ export default function App() {
     );
   };
 
+  const handleLoadDemoData = () => {
+    const sampleBatches = createInitialBatches().map((b) => ({
+      ...b,
+      currency: b.currency ?? 'USD',
+      periodTag: b.periodTag ?? b.periodLabel,
+      createdAtIso: b.createdAtIso ?? new Date().toISOString(),
+      isSample: true,
+    }));
+    const freshLogs = createInitialLogs();
+    setBatches((prev) => {
+      const sampleIds = new Set(sampleBatches.map((s) => s.id));
+      const kept = prev.filter((b) => !sampleIds.has(b.id));
+      return [...sampleBatches, ...kept];
+    });
+    setActiveBatchId(sampleBatches[0].id);
+    setSettings((prev) => ({ ...prev, demoMode: true }));
+    setLogs((prev) => [
+      {
+        id: `log-demo-${Date.now()}`,
+        timestampUtc: nowUtcTimestamp(),
+        eventType: 'DEMO_DATA_LOADED',
+        details: `Loaded ${sampleBatches.length} opt-in sample audit batches and enabled Demo Mode.`,
+        severity: 'info',
+      },
+      ...prev,
+      ...freshLogs.filter((fl) => !prev.some((p) => p.id === fl.id)),
+    ]);
+    notify(
+      'success',
+      `Loaded ${sampleBatches.length} sample audit runs and enabled Demo Mode.`,
+      'Sample Demo Loaded'
+    );
+  };
+
+  const handleDuplicateBatch = (batchId: string) => {
+    const source = batches.find((b) => b.id === batchId);
+    if (!source) return;
+    const copy = duplicateAuditBatch(source, batches, settings.currency);
+    setBatches((prev) => [copy, ...prev]);
+    setActiveBatchId(copy.id);
+    appendLog(
+      'AUDIT_RUN_DUPLICATED',
+      `Duplicated ${source.id} as ${copy.id}.`,
+      'info'
+    );
+    notify('info', `Created copy ${copy.id} from ${source.id}.`);
+  };
+
+  const handleDeleteBatch = (batchId: string) => {
+    const remaining = batches.filter((b) => b.id !== batchId);
+    setBatches(remaining);
+    if (activeBatchId === batchId) {
+      setActiveBatchId(remaining[0]?.id ?? '');
+    }
+    if (queueBatchFilter === batchId) {
+      setQueueBatchFilter('all');
+    }
+    appendLog(
+      'AUDIT_RUN_DELETED',
+      `Deleted audit batch ${batchId} from browser storage.`,
+      'warning'
+    );
+    notify('info', `Deleted audit batch ${batchId}.`);
+  };
+
+  const handleRerunWithTolerances = (
+    sourceBatch: AuditBatch,
+    newRules: MatchRules,
+    overrides: {
+      id: string;
+      title: string;
+      periodLabel: string;
+      currency: CurrencyCode;
+    }
+  ) => {
+    const rerun = rerunBatchWithTolerances(
+      sourceBatch,
+      newRules,
+      overrides,
+      batches
+    );
+    setBatches((prev) => [rerun, ...prev]);
+    setActiveBatchId(rerun.id);
+    appendLog(
+      'AUDIT_RERUN_TOLERANCES',
+      `Re-ran ${sourceBatch.id} as ${rerun.id} (${rerun.matchRatePct.toFixed(
+        1
+      )}% match rate, ${rerun.exceptions.length} exceptions).`,
+      'info'
+    );
+    notify(
+      'success',
+      `Created ${rerun.id} (${rerun.matchRatePct.toFixed(1)}% match rate, ${
+        rerun.exceptions.length
+      } exceptions).`,
+      'Tolerance Re-run Complete'
+    );
+    navigate('results');
+  };
+
   const handleResetSampleData = () => {
     resetWorkspaceData();
-    const freshBatches = createInitialBatches();
+    const freshBatches = createInitialBatches().map((b) => ({
+      ...b,
+      currency: b.currency ?? 'USD',
+      periodTag: b.periodTag ?? b.periodLabel,
+      createdAtIso: b.createdAtIso ?? new Date().toISOString(),
+      isSample: true,
+    }));
     const freshLogs = createInitialLogs();
     setBatches(freshBatches);
     setActiveBatchId(freshBatches[0].id);
+    setSettings((prev) => ({ ...prev, demoMode: true }));
     setLogs([
       {
         id: `log-reset-${Date.now()}`,
@@ -356,6 +480,10 @@ export default function App() {
             navigate('results');
           }}
           onStartNewAudit={() => navigate('reconcile')}
+          onLoadDemoData={handleLoadDemoData}
+          onDuplicateBatch={handleDuplicateBatch}
+          onDeleteBatch={handleDeleteBatch}
+          onRerunBatch={handleRerunWithTolerances}
         />
       )}
 
@@ -371,26 +499,48 @@ export default function App() {
         />
       )}
 
-      {route === 'results' && activeBatch && (
-        <ReconciliationDashboardView
-          batches={batches}
-          activeBatch={activeBatch}
-          currency={settings.currency}
-          settings={settings}
-          apiKey={apiKey}
-          onSelectBatch={(id) => setActiveBatchId(id)}
-          onBackToHistory={() => navigate('dashboard')}
-          onRerunAudit={() => navigate('reconcile')}
-          onOpenQueue={(batchId, exceptionId) => {
-            setQueueBatchFilter(batchId);
-            setQueueExceptionId(exceptionId ?? null);
-            navigate('exceptions');
-          }}
-          onUpdateNarrative={handleUpdateBatchNarrative}
-          onLogEvent={appendLog}
-          onNotify={notify}
-        />
-      )}
+      {route === 'results' &&
+        (activeBatch ? (
+          <ReconciliationDashboardView
+            batches={batches}
+            activeBatch={activeBatch}
+            currency={settings.currency}
+            settings={settings}
+            apiKey={apiKey}
+            onSelectBatch={(id) => setActiveBatchId(id)}
+            onBackToHistory={() => navigate('dashboard')}
+            onRerunAudit={() => navigate('reconcile')}
+            onRerunWithTolerances={handleRerunWithTolerances}
+            onOpenQueue={(batchId, exceptionId) => {
+              setQueueBatchFilter(batchId);
+              setQueueExceptionId(exceptionId ?? null);
+              navigate('exceptions');
+            }}
+            onUpdateNarrative={handleUpdateBatchNarrative}
+            onLogEvent={appendLog}
+            onNotify={notify}
+          />
+        ) : (
+          <main className="flex-1 max-w-5xl w-full mx-auto px-gutter-lg sm:px-gutter-xl pt-section pb-28 lg:pb-10 flex flex-col justify-center">
+            <Card>
+              <EmptyState
+                icon="inventory_2"
+                title="No audit results yet"
+                description="Run your first 3-way reconciliation or load sample demo data to inspect audit results."
+                action={
+                  <div className="flex flex-col sm:flex-row items-center gap-gutter-sm">
+                    <Button variant="primary" icon="add" onClick={() => navigate('reconcile')}>
+                      Start Your First 3-Way Audit
+                    </Button>
+                    <Button variant="secondary" icon="dataset" onClick={handleLoadDemoData}>
+                      Load Sample Demo Data
+                    </Button>
+                  </div>
+                }
+              />
+            </Card>
+          </main>
+        ))}
 
       {route === 'exceptions' && (
         <ExceptionsQueueView
@@ -403,6 +553,7 @@ export default function App() {
           onResolveException={handleResolveException}
           onUpdateExceptionNote={handleUpdateExceptionNote}
           onUpdateExceptionAiNote={handleUpdateExceptionAiNote}
+          onStartNewAudit={() => navigate('reconcile')}
           onLogEvent={appendLog}
           onNotify={notify}
         />

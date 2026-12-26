@@ -2,8 +2,10 @@ import { useMemo, useState } from 'react';
 import type {
   AuditBatch,
   CurrencyCode,
+  MatchRules,
   WorkspaceSettings,
 } from '../types';
+import { compareWithPriorBatch } from '../lib/batchHistory';
 import {
   downloadCsv,
   formatMoney,
@@ -15,6 +17,8 @@ import {
   ExceptionCategoryPill,
   StatusPill,
 } from '../components/StatusPill';
+import { PreviousAuditsDrawer } from '../components/PreviousAuditsDrawer';
+import { RerunToleranceModal } from '../components/RerunToleranceModal';
 import {
   Button,
   EmptyState,
@@ -31,6 +35,16 @@ interface ReconciliationDashboardViewProps {
   onSelectBatch: (batchId: string) => void;
   onBackToHistory: () => void;
   onRerunAudit: () => void;
+  onRerunWithTolerances: (
+    sourceBatch: AuditBatch,
+    newRules: MatchRules,
+    overrides: {
+      id: string;
+      title: string;
+      periodLabel: string;
+      currency: CurrencyCode;
+    }
+  ) => void;
   onOpenQueue: (batchId: string, exceptionId?: string) => void;
   onUpdateNarrative: (batchId: string, narrative: string) => void;
   onLogEvent: (
@@ -52,6 +66,7 @@ export function ReconciliationDashboardView({
   onSelectBatch,
   onBackToHistory,
   onRerunAudit,
+  onRerunWithTolerances,
   onOpenQueue,
   onUpdateNarrative,
   onLogEvent,
@@ -59,6 +74,14 @@ export function ReconciliationDashboardView({
 }: ReconciliationDashboardViewProps) {
   const [filter, setFilter] = useState<TableFilter>('all');
   const [refreshingAi, setRefreshingAi] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [rerunOpen, setRerunOpen] = useState(false);
+
+  const batchCurrency = activeBatch.currency ?? currency;
+  const comparison = useMemo(
+    () => compareWithPriorBatch(batches, activeBatch),
+    [batches, activeBatch]
+  );
 
   const counts = useMemo(() => {
     const all = activeBatch.exceptions.length;
@@ -105,7 +128,7 @@ export function ReconciliationDashboardView({
         'Date',
         'Category',
         'Status',
-        `Delta (${currency})`,
+        `Delta (${batchCurrency})`,
         'AI Audit Note',
         'Resolution Note',
       ],
@@ -159,7 +182,7 @@ export function ReconciliationDashboardView({
   const dashRemaining = Math.max(0, 100 - dashFilled);
 
   return (
-    <main className="flex-1 max-w-7xl w-full mx-auto px-gutter-lg sm:px-gutter-xl py-section flex flex-col gap-gutter-xl">
+    <main className="flex-1 max-w-7xl w-full mx-auto px-gutter-lg sm:px-gutter-xl pt-section pb-28 lg:pb-10 flex flex-col gap-gutter-xl">
       {/* Active Batch Header */}
       <PageHeader
         title="Reconciliation Dashboard & Audit Results"
@@ -181,26 +204,22 @@ export function ReconciliationDashboardView({
             <span className="font-mono text-mono-sm px-gutter-sm py-gutter-xs rounded-sm bg-light-surface-container text-light-on-surface">
               {activeBatch.id}
             </span>
+            <span className="font-label text-[11px] px-1.5 py-0.5 rounded-sm bg-light-surface-container-low border border-light-outline-variant text-light-on-surface-variant">
+              {batchCurrency}
+            </span>
             <BatchStatusPill status={activeBatch.status} />
           </>
         }
         actions={
           <div className="flex flex-wrap items-center gap-gutter-sm w-full lg:w-auto">
-            <select
-              aria-label="Select audit period"
-              value={activeBatch.id}
-              onChange={(e) => {
-                setFilter('all');
-                onSelectBatch(e.target.value);
-              }}
-              className="w-full sm:w-auto rounded-sm border border-light-outline-variant bg-light-surface px-gutter-md py-gutter-sm font-body text-body-sm text-light-on-surface focus:border-light-primary focus:outline-none focus:ring-1 focus:ring-light-primary"
+            <Button
+              variant="secondary"
+              icon="history"
+              onClick={() => setDrawerOpen(true)}
+              className="flex-1 sm:flex-none"
             >
-              {batches.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.id} ({b.periodLabel})
-                </option>
-              ))}
-            </select>
+              Previous Audits ({batches.length})
+            </Button>
 
             <Button
               variant="secondary"
@@ -221,16 +240,76 @@ export function ReconciliationDashboardView({
             </Button>
 
             <Button
+              variant="secondary"
+              icon="tune"
+              onClick={() => setRerunOpen(true)}
+              className="flex-1 sm:flex-none"
+            >
+              Adjust &amp; Re-run
+            </Button>
+
+            <Button
               variant="primary"
-              icon="refresh"
+              icon="add"
               onClick={onRerunAudit}
               className="w-full sm:w-auto"
             >
-              Re-run Audit
+              New Audit
             </Button>
           </div>
         }
       />
+
+      {/* Time Comparison Strip vs Prior Audit Run */}
+      {comparison && (
+        <section
+          aria-label="Comparison with prior audit run"
+          className="bg-light-surface border border-light-outline-variant rounded-lg px-gutter-lg py-gutter-md flex flex-col sm:flex-row sm:items-center sm:justify-between gap-gutter-sm"
+        >
+          <div className="flex items-center gap-gutter-xs text-light-on-surface-variant font-label text-label-sm">
+            <span className="material-symbols-outlined text-[16px] text-light-primary" aria-hidden="true">
+              compare_arrows
+            </span>
+            <span>
+              Compared to prior run{' '}
+              <span className="font-mono text-light-on-surface">
+                {comparison.priorBatch.id}
+              </span>{' '}
+              ({comparison.priorBatch.dateLabel})
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-gutter-md font-label text-label-sm tabular-nums">
+            <span
+              className={
+                comparison.matchRateDeltaPct > 0
+                  ? 'text-status-success'
+                  : comparison.matchRateDeltaPct < 0
+                  ? 'text-status-danger'
+                  : 'text-light-on-surface-variant'
+              }
+            >
+              Match: {comparison.matchRateDeltaPct > 0 ? '+' : ''}
+              {comparison.matchRateDeltaPct.toFixed(1)}%
+            </span>
+            <span
+              className={
+                comparison.exceptionCountDelta < 0
+                  ? 'text-status-success'
+                  : comparison.exceptionCountDelta > 0
+                  ? 'text-status-danger'
+                  : 'text-light-on-surface-variant'
+              }
+            >
+              Exceptions: {comparison.exceptionCountDelta > 0 ? '+' : ''}
+              {comparison.exceptionCountDelta}
+            </span>
+            <span className="text-light-on-surface-variant">
+              Variance Δ: {comparison.unmatchedDeltaDiff > 0 ? '+' : ''}
+              {formatMoney(comparison.unmatchedDeltaDiff, batchCurrency)}
+            </span>
+          </div>
+        </section>
+      )}
 
       {/* 4 KPI Cards */}
       <section
@@ -242,7 +321,7 @@ export function ReconciliationDashboardView({
             Total Processed
           </span>
           <p className="font-headline text-headline-lg text-light-on-surface tabular-nums">
-            {formatMoney(activeBatch.totalProcessed, currency)}
+            {formatMoney(activeBatch.totalProcessed, batchCurrency)}
           </p>
           <span className="font-body text-body-sm text-light-on-surface-variant tabular-nums">
             {activeBatch.ledgerRows.toLocaleString()} transactions
@@ -257,7 +336,7 @@ export function ReconciliationDashboardView({
             {activeBatch.matchRatePct.toFixed(1)}%
           </p>
           <span className="font-body text-body-sm text-light-on-surface-variant tabular-nums">
-            {formatMoney(activeBatch.matchedVolume, currency)} matched 3-way
+            {formatMoney(activeBatch.matchedVolume, batchCurrency)} matched 3-way
           </span>
         </article>
 
@@ -266,7 +345,7 @@ export function ReconciliationDashboardView({
             Unmatched / Discrepancies
           </span>
           <p className="font-headline text-headline-lg text-status-danger tabular-nums">
-            {formatMoney(activeBatch.unmatchedDelta, currency)}
+            {formatMoney(activeBatch.unmatchedDelta, batchCurrency)}
           </p>
           <span className="font-body text-body-sm text-light-on-surface-variant tabular-nums">
             {counts.all} flagged {counts.all === 1 ? 'row' : 'rows'}
@@ -278,7 +357,7 @@ export function ReconciliationDashboardView({
             Fee Discrepancies
           </span>
           <p className="font-headline text-headline-lg text-status-warning tabular-nums">
-            {formatMoney(activeBatch.feeVariance, currency)}
+            {formatMoney(activeBatch.feeVariance, batchCurrency)}
           </p>
           <span className="font-body text-body-sm text-light-on-surface-variant tabular-nums">
             {counts.fee} gateway {counts.fee === 1 ? 'overcharge' : 'overcharges'}
@@ -336,7 +415,7 @@ export function ReconciliationDashboardView({
             tune
           </span>
           <span className="font-label text-label-sm">
-            {formatRulesSummary(activeBatch.rules, currency)}
+            {formatRulesSummary(activeBatch.rules, batchCurrency)}
           </span>
         </span>
       </section>
@@ -441,7 +520,7 @@ export function ReconciliationDashboardView({
                                 : 'text-status-danger'
                             }`}
                           >
-                            {formatMoney(exc.delta, currency)}
+                            {formatMoney(exc.delta, batchCurrency)}
                           </span>
                         </td>
                         <td className="no-print px-gutter-lg py-gutter-md text-right whitespace-nowrap">
@@ -602,6 +681,30 @@ export function ReconciliationDashboardView({
           </div>
         </aside>
       </section>
+
+      <PreviousAuditsDrawer
+        open={drawerOpen}
+        onClose={() => setDrawerOpen(false)}
+        batches={batches}
+        activeBatchId={activeBatch.id}
+        defaultCurrency={currency}
+        onSelectBatch={(id) => {
+          setFilter('all');
+          onSelectBatch(id);
+        }}
+        onStartNewAudit={onRerunAudit}
+      />
+
+      <RerunToleranceModal
+        batch={rerunOpen ? activeBatch : null}
+        existingBatches={batches}
+        defaultCurrency={currency}
+        onClose={() => setRerunOpen(false)}
+        onConfirm={(src, rules, overrides) => {
+          setRerunOpen(false);
+          onRerunWithTolerances(src, rules, overrides);
+        }}
+      />
     </main>
   );
 }

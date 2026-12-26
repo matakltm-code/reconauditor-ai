@@ -64,7 +64,7 @@ export function ToastBanner({
       key={toast.id}
       role={isUrgent ? 'alert' : 'status'}
       aria-live={isUrgent ? 'assertive' : 'polite'}
-      className="no-print fixed bottom-20 lg:bottom-5 inset-x-4 sm:inset-x-auto sm:right-5 z-50 sm:min-w-[320px] sm:max-w-md animate-toast-in"
+      className="no-print fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] lg:bottom-5 inset-x-4 sm:inset-x-auto sm:right-5 z-50 sm:min-w-[320px] sm:max-w-md animate-toast-in"
     >
       <div
         className={`relative overflow-hidden rounded-lg border shadow-[0_14px_34px_rgba(15,23,42,0.22)] ${meta.container}`}
