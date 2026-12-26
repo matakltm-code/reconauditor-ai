@@ -8,6 +8,7 @@ import { isNoiseException, isZeroValueUncomputedBatch } from './reconciliation';
 
 const KEYS = {
   geminiKey: 'recon_gemini_key',
+  geminiKeyDraft: 'recon_gemini_key_input',
   demoMode: 'recon_demo_mode',
   storageMode: 'recon_storage_mode',
   settings: 'recon_workspace_settings_v1',
@@ -17,7 +18,7 @@ const KEYS = {
 
 export const DEFAULT_SETTINGS: WorkspaceSettings = {
   demoMode: true,
-  storageMode: 'session',
+  storageMode: 'local',
   defaultAmountTolerance: 0.05,
   defaultDateWindowDays: 2,
   defaultFeeVariancePct: 0.25,
@@ -43,11 +44,40 @@ export function readStoredApiKey(): {
   return { key: '', foundIn: null };
 }
 
+export function readApiKeyDraft(): string {
+  try {
+    return window.localStorage.getItem(KEYS.geminiKeyDraft) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+export function saveApiKeyDraft(value: string): void {
+  try {
+    if (value) {
+      window.localStorage.setItem(KEYS.geminiKeyDraft, value);
+    } else {
+      window.localStorage.removeItem(KEYS.geminiKeyDraft);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function clearApiKeyDraft(): void {
+  try {
+    window.localStorage.removeItem(KEYS.geminiKeyDraft);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 export function saveApiKey(rawKey: string, mode: StorageMode): void {
   const trimmed = rawKey.trim();
   try {
     window.sessionStorage.removeItem(KEYS.geminiKey);
     window.localStorage.removeItem(KEYS.geminiKey);
+    window.localStorage.removeItem(KEYS.geminiKeyDraft);
     if (trimmed) {
       if (mode === 'session') {
         window.sessionStorage.setItem(KEYS.geminiKey, trimmed);
@@ -65,6 +95,7 @@ export function clearApiKey(): void {
   try {
     window.sessionStorage.removeItem(KEYS.geminiKey);
     window.localStorage.removeItem(KEYS.geminiKey);
+    window.localStorage.removeItem(KEYS.geminiKeyDraft);
   } catch {
     // Ignore storage errors
   }

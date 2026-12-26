@@ -6,6 +6,11 @@ import type {
 } from '../types';
 import { testGeminiConnection } from '../lib/geminiClient';
 import { formatCurrencySymbol, maskApiKey } from '../lib/formatters';
+import {
+  clearApiKeyDraft,
+  readApiKeyDraft,
+  saveApiKeyDraft,
+} from '../lib/storage';
 
 interface WorkspaceSettingsViewProps {
   settings: WorkspaceSettings;
@@ -36,8 +41,14 @@ export function WorkspaceSettingsView({
   onLogEvent,
   onNotify,
 }: WorkspaceSettingsViewProps) {
-  const [keyInput, setKeyInput] = useState(apiKey);
+  const [keyInput, setKeyInput] = useState<string>(
+    () => readApiKeyDraft() || apiKey
+  );
   const [showKey, setShowKey] = useState(false);
+  const [confirmClearOpen, setConfirmClearOpen] = useState(false);
+  const [clipboardStatus, setClipboardStatus] = useState<
+    'unknown' | 'empty' | 'has_text' | 'denied'
+  >('unknown');
   const [storageMode, setStorageMode] = useState<StorageMode>(
     settings.storageMode
   );
@@ -78,13 +89,69 @@ export function WorkspaceSettingsView({
   }, [aboutOpen]);
 
   useEffect(() => {
-    setKeyInput(apiKey);
+    if (!confirmClearOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setConfirmClearOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [confirmClearOpen]);
+
+  useEffect(() => {
+    const draft = readApiKeyDraft();
+    setKeyInput(draft || apiKey);
   }, [apiKey]);
 
   useEffect(() => {
     setStorageMode(settings.storageMode);
     setDemoMode(settings.demoMode);
   }, [settings.storageMode, settings.demoMode]);
+
+  useEffect(() => {
+    let active = true;
+
+    const checkClipboard = async () => {
+      if (!navigator.clipboard?.readText || !navigator.permissions?.query) {
+        return;
+      }
+      try {
+        const perm = await navigator.permissions.query({
+          name: 'clipboard-read' as PermissionName,
+        });
+        if (!active) return;
+
+        if (perm.state === 'denied') {
+          setClipboardStatus('denied');
+          return;
+        }
+        if (perm.state === 'granted') {
+          const text = await navigator.clipboard.readText();
+          if (!active) return;
+          setClipboardStatus(text.trim().length > 0 ? 'has_text' : 'empty');
+        } else {
+          setClipboardStatus('unknown');
+        }
+      } catch {
+        // Ignore browsers that do not support querying clipboard-read permission
+      }
+    };
+
+    void checkClipboard();
+
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void checkClipboard();
+      }
+    };
+
+    window.addEventListener('focus', onFocusOrVisible);
+    document.addEventListener('visibilitychange', onFocusOrVisible);
+    return () => {
+      active = false;
+      window.removeEventListener('focus', onFocusOrVisible);
+      document.removeEventListener('visibilitychange', onFocusOrVisible);
+    };
+  }, []);
 
   const handleToggleDemo = (checked: boolean) => {
     setDemoMode(checked);
@@ -137,11 +204,50 @@ export function WorkspaceSettingsView({
   const hasUnsavedKeyChanges =
     keyInput.trim() !== apiKey.trim() || storageMode !== settings.storageMode;
 
+  const handleKeyInputChange = (nextValue: string) => {
+    setKeyInput(nextValue);
+    saveApiKeyDraft(nextValue);
+  };
+
+  const handlePasteFromClipboard = async () => {
+    try {
+      if (!navigator.clipboard?.readText) {
+        onNotify(
+          'warning',
+          'Clipboard paste is unavailable here — paste manually into the input field.'
+        );
+        return;
+      }
+      const clipText = (await navigator.clipboard.readText()).trim();
+      if (!clipText) {
+        setClipboardStatus('empty');
+        onNotify('info', 'Clipboard is empty.');
+        return;
+      }
+      setClipboardStatus('has_text');
+      setKeyInput(clipText);
+      saveApiKeyDraft(clipText);
+      setFeedback({
+        tone: 'info',
+        text: `Pasted key (${maskApiKey(clipText)}) into local storage draft — click Save to Browser to activate.`,
+      });
+      onNotify('success', 'API key pasted into input field.');
+    } catch {
+      setClipboardStatus('denied');
+      onNotify(
+        'warning',
+        'Clipboard access was blocked by the browser — paste manually into the field.'
+      );
+    }
+  };
+
   const handleSave = () => {
     const trimmed = keyInput.trim();
     const switchedLive = Boolean(trimmed) && demoMode;
     const effectiveDemoMode = trimmed ? false : demoMode;
     setDemoMode(effectiveDemoMode);
+    setKeyInput(trimmed);
+    clearApiKeyDraft();
     onSaveKeyAndMode(trimmed, storageMode, effectiveDemoMode);
     setFeedback({
       tone: trimmed ? 'success' : effectiveDemoMode ? 'success' : 'warning',
@@ -163,8 +269,10 @@ export function WorkspaceSettingsView({
     );
   };
 
-  const handleClear = () => {
+  const handleConfirmClear = () => {
+    setConfirmClearOpen(false);
     setKeyInput('');
+    clearApiKeyDraft();
     onClearKey();
     setFeedback({
       tone: 'info',
@@ -297,17 +405,54 @@ export function WorkspaceSettingsView({
                 autoComplete="off"
                 spellCheck={false}
                 value={keyInput}
-                onChange={(e) => setKeyInput(e.target.value)}
+                onChange={(e) => handleKeyInputChange(e.target.value)}
                 placeholder="Paste Gemini API key"
-                className="scroll-mt-24 scroll-mb-32 w-full rounded-sm border border-light-outline-variant bg-light-surface px-gutter-md py-gutter-sm pr-16 font-mono text-mono-md text-light-on-surface focus:border-light-primary focus:outline-none focus:ring-1 focus:ring-light-primary"
+                className="scroll-mt-24 scroll-mb-32 w-full rounded-sm border border-light-outline-variant bg-light-surface px-gutter-md py-gutter-sm pr-28 font-mono text-mono-md text-light-on-surface focus:border-light-primary focus:outline-none focus:ring-1 focus:ring-light-primary"
               />
-              <button
-                type="button"
-                onClick={() => setShowKey((prev) => !prev)}
-                className="absolute right-2 px-gutter-sm py-gutter-xs rounded-sm text-light-primary hover:bg-light-surface-container-low font-label text-label-sm"
-              >
-                {showKey ? 'Hide' : 'Show'}
-              </button>
+              <div className="absolute right-1.5 flex items-center gap-0.5">
+                {keyInput.length > 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmClearOpen(true)}
+                    className="px-gutter-sm py-gutter-xs rounded-sm text-status-danger hover:bg-status-danger-container font-label text-label-sm transition-colors duration-120 ease-out"
+                  >
+                    Clear
+                  </button>
+                ) : clipboardStatus !== 'empty' &&
+                  clipboardStatus !== 'denied' ? (
+                  <button
+                    type="button"
+                    onClick={() => void handlePasteFromClipboard()}
+                    title={
+                      clipboardStatus === 'has_text'
+                        ? 'Copied content detected — tap to paste'
+                        : 'Paste from clipboard'
+                    }
+                    className={`inline-flex items-center gap-1 px-gutter-sm py-gutter-xs rounded-sm font-label text-label-sm transition-colors duration-120 ease-out ${
+                      clipboardStatus === 'has_text'
+                        ? 'bg-light-primary-container text-light-on-primary-container hover:opacity-90'
+                        : 'text-light-primary hover:bg-light-surface-container-low'
+                    }`}
+                  >
+                    {clipboardStatus === 'has_text' && (
+                      <span
+                        className="material-symbols-outlined text-[14px]"
+                        aria-hidden="true"
+                      >
+                        content_paste
+                      </span>
+                    )}
+                    <span>Paste</span>
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  onClick={() => setShowKey((prev) => !prev)}
+                  className="px-gutter-sm py-gutter-xs rounded-sm text-light-primary hover:bg-light-surface-container-low font-label text-label-sm transition-colors duration-120 ease-out"
+                >
+                  {showKey ? 'Hide' : 'Show'}
+                </button>
+              </div>
             </div>
             <button
               type="button"
@@ -339,14 +484,14 @@ export function WorkspaceSettingsView({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
             {[
               {
-                id: 'session' as StorageMode,
-                title: 'Session Only (sessionStorage)',
-                desc: 'Automatically cleared when you close this browser tab.',
-              },
-              {
                 id: 'local' as StorageMode,
                 title: 'Local Browser Storage (localStorage)',
                 desc: 'Persists across browser restarts on this device only.',
+              },
+              {
+                id: 'session' as StorageMode,
+                title: 'Session Only (sessionStorage)',
+                desc: 'Automatically cleared when you close this browser tab.',
               },
             ].map((opt) => {
               const selected = storageMode === opt.id;
@@ -396,7 +541,7 @@ export function WorkspaceSettingsView({
         <footer className="scroll-mb-32 flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-gutter-sm sm:gap-gutter-md pt-gutter-md border-t border-light-outline-variant">
           <button
             type="button"
-            onClick={handleClear}
+            onClick={() => setConfirmClearOpen(true)}
             className="scroll-mb-32 w-full sm:w-auto inline-flex items-center justify-center gap-gutter-xs px-gutter-lg py-gutter-sm rounded-sm bg-light-error text-light-on-error border border-light-error hover:bg-light-on-error-container transition-colors duration-120 ease-out font-label text-label-lg"
           >
             Clear Key
@@ -673,6 +818,50 @@ export function WorkspaceSettingsView({
                 Close
               </button>
             </footer>
+          </div>
+        </div>
+      )}
+      {/* Confirm Clear API Key Modal */}
+      {confirmClearOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="clear-key-modal-title"
+          className="fixed inset-0 z-50 flex items-center justify-center p-gutter-lg bg-slate-900/50 backdrop-blur-[2px]"
+          onClick={() => setConfirmClearOpen(false)}
+        >
+          <div
+            className="w-full max-w-sm bg-light-surface border border-light-outline-variant rounded-lg shadow-xl p-gutter-lg flex flex-col gap-gutter-md"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex flex-col gap-gutter-xs">
+              <h2
+                id="clear-key-modal-title"
+                className="font-headline text-title-lg text-light-on-surface"
+              >
+                Clear Gemini API Key?
+              </h2>
+              <p className="font-body text-body-sm text-light-on-surface-variant leading-relaxed">
+                This will remove the key from your input field and browser
+                storage, and switch back to Demo Mode.
+              </p>
+            </div>
+            <div className="flex items-center justify-end gap-gutter-sm pt-gutter-xs">
+              <button
+                type="button"
+                onClick={() => setConfirmClearOpen(false)}
+                className="px-gutter-lg py-gutter-xs rounded-sm bg-light-surface text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container-low font-label text-label-md"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmClear}
+                className="px-gutter-lg py-gutter-xs rounded-sm bg-light-error text-light-on-error border border-light-error hover:bg-light-on-error-container font-label text-label-md"
+              >
+                Confirm
+              </button>
+            </div>
           </div>
         </div>
       )}
