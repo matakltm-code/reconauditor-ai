@@ -124,6 +124,7 @@ export function ExceptionsQueueView({
     exceptionId: string;
     referenceId: string;
     delta: number;
+    currency: CurrencyCode;
     note: string;
   } | null>(null);
 
@@ -195,7 +196,11 @@ export function ExceptionsQueueView({
     return compareWithPriorBatch(batches, activeFilterBatch);
   }, [batches, activeFilterBatch]);
 
-  const inspectorCurrency = selectedBatch?.currency ?? activeFilterBatch?.currency ?? currency;
+  const inspectorCurrency =
+    selectedException?.currency ??
+    selectedBatch?.currency ??
+    activeFilterBatch?.currency ??
+    currency;
 
   const selectedIndex = useMemo(() => {
     if (!selectedException) return -1;
@@ -237,6 +242,7 @@ export function ExceptionsQueueView({
         exceptionId: selectedException.id,
         referenceId: selectedException.referenceId,
         delta: selectedException.delta,
+        currency: selectedException.currency ?? inspectorCurrency,
         note: draftNote,
       });
       return;
@@ -257,9 +263,10 @@ export function ExceptionsQueueView({
         'Reference ID',
         'Channel',
         'Date',
+        'Currency',
         'Category',
         'Resolution Status',
-        `Delta (${currency})`,
+        'Delta',
         'AI Audit Note',
         'Resolution Note',
       ],
@@ -268,6 +275,7 @@ export function ExceptionsQueueView({
         e.referenceId,
         e.channel,
         e.isoDate,
+        e.currency ?? batches.find((b) => b.id === e.batchId)?.currency ?? currency,
         e.category,
         e.status,
         e.delta.toFixed(2),
@@ -550,7 +558,8 @@ export function ExceptionsQueueView({
                           >
                             {formatMoney(
                               exc.delta,
-                              batches.find((b) => b.id === exc.batchId)?.currency ??
+                              exc.currency ??
+                                batches.find((b) => b.id === exc.batchId)?.currency ??
                                 currency
                             )}
                           </span>
@@ -852,7 +861,7 @@ export function ExceptionsQueueView({
                   Net Variance
                 </span>
                 <span className="font-mono text-mono-sm font-semibold tabular-nums text-light-on-surface">
-                  {formatMoney(pendingAction.delta, inspectorCurrency)}
+                  {formatMoney(pendingAction.delta, pendingAction.currency)}
                 </span>
               </div>
               {pendingAction.note.trim() && (

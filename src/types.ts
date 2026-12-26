@@ -136,12 +136,25 @@ export interface AuditException {
   aiNote: string;
   resolutionNote: string;
   resolvedAtUtc?: string;
+  currency?: CurrencyCode;
   ledger: ThreeWayLeg;
   processor: ThreeWayLeg;
   bank: ThreeWayLeg;
 }
 
 export type BatchStatus = 'completed' | 'review' | 'progress';
+
+export interface CurrencyBreakdown {
+  currency: CurrencyCode;
+  ledgerRows: number;
+  matchedCount: number;
+  totalProcessed: number;
+  matchedVolume: number;
+  matchRatePct: number;
+  unmatchedDelta: number;
+  feeVariance: number;
+  exceptionCount: number;
+}
 
 export interface BatchInsights {
   duplicateClusters: number;
@@ -179,6 +192,8 @@ export interface AuditBatch {
   exceptions: AuditException[];
   insights: BatchInsights;
   currency?: CurrencyCode;
+  currencyBreakdowns?: CurrencyBreakdown[];
+  auditNotes?: string;
   periodTag?: string;
   createdAtIso?: string;
   isSample?: boolean;

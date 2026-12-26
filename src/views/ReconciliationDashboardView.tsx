@@ -78,6 +78,8 @@ export function ReconciliationDashboardView({
   const [rerunOpen, setRerunOpen] = useState(false);
 
   const batchCurrency = activeBatch.currency ?? currency;
+  const currencyBreakdowns = activeBatch.currencyBreakdowns ?? [];
+  const hasMultiCurrency = currencyBreakdowns.length > 1;
   const comparison = useMemo(
     () => compareWithPriorBatch(batches, activeBatch),
     [batches, activeBatch]
@@ -126,9 +128,10 @@ export function ReconciliationDashboardView({
         'Reference ID',
         'Channel',
         'Date',
+        'Currency',
         'Category',
         'Status',
-        `Delta (${batchCurrency})`,
+        'Delta',
         'AI Audit Note',
         'Resolution Note',
       ],
@@ -137,6 +140,7 @@ export function ReconciliationDashboardView({
         e.referenceId,
         e.channel,
         e.isoDate,
+        e.currency ?? batchCurrency,
         e.category,
         e.status,
         e.delta.toFixed(2),
@@ -205,7 +209,7 @@ export function ReconciliationDashboardView({
               {activeBatch.id}
             </span>
             <span className="font-label text-[11px] px-1.5 py-0.5 rounded-sm bg-light-surface-container-low border border-light-outline-variant text-light-on-surface-variant">
-              {batchCurrency}
+              {hasMultiCurrency ? `Primary: ${batchCurrency}` : batchCurrency}
             </span>
             <BatchStatusPill status={activeBatch.status} />
           </>
@@ -377,6 +381,64 @@ export function ReconciliationDashboardView({
         </article>
       </section>
 
+      {/* Per-Currency Breakdown Strip (shown when mixed currencies are present) */}
+      {hasMultiCurrency && (
+        <section
+          aria-label="Breakdown by currency"
+          className="bg-light-surface border border-light-outline-variant rounded-lg p-gutter-lg flex flex-col gap-gutter-md"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-gutter-xs">
+            <div className="flex items-center gap-gutter-xs">
+              <span
+                className="material-symbols-outlined text-[18px] text-light-primary"
+                aria-hidden="true"
+              >
+                currency_exchange
+              </span>
+              <h2 className="font-title text-title-md text-light-on-surface">
+                Totals Grouped by Currency
+              </h2>
+            </div>
+            <span className="font-body text-[12px] text-light-on-surface-variant">
+              Currencies are reported separately — top-level KPIs reflect primary currency ({batchCurrency}).
+            </span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-gutter-md">
+            {currencyBreakdowns.map((cb) => (
+              <article
+                key={cb.currency}
+                className="p-gutter-md rounded border border-light-outline-variant bg-light-surface-container-low/60 flex flex-col gap-gutter-xs tabular-nums"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-mono-sm font-semibold text-light-on-surface">
+                    {cb.currency}
+                  </span>
+                  <span className="font-label text-[11.5px] text-status-success">
+                    {cb.matchRatePct.toFixed(1)}% matched
+                  </span>
+                </div>
+                <p className="font-title text-title-lg text-light-on-surface">
+                  {formatMoney(cb.totalProcessed, cb.currency)}
+                </p>
+                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 font-body text-[12px] text-light-on-surface-variant">
+                  <span>
+                    {cb.matchedCount}/{cb.ledgerRows} rows
+                  </span>
+                  <span className={cb.unmatchedDelta > 0 ? 'text-status-danger' : ''}>
+                    Unmatched: {formatMoney(cb.unmatchedDelta, cb.currency)}
+                  </span>
+                </div>
+                {cb.feeVariance > 0 && (
+                  <span className="font-body text-[12px] text-status-warning">
+                    Fee variance: {formatMoney(cb.feeVariance, cb.currency)}
+                  </span>
+                )}
+              </article>
+            ))}
+          </div>
+        </section>
+      )}
+
       {/* 3-Source Status Strip + Active Matching Rules */}
       <section
         aria-label="Source status and matching rules"
@@ -532,7 +594,7 @@ export function ReconciliationDashboardView({
                                 : 'text-status-danger'
                             }`}
                           >
-                            {formatMoney(exc.delta, batchCurrency)}
+                            {formatMoney(exc.delta, exc.currency ?? batchCurrency)}
                           </span>
                         </td>
                         <td className="no-print px-gutter-lg py-gutter-md text-right whitespace-nowrap">
@@ -620,6 +682,17 @@ export function ReconciliationDashboardView({
               </span>
             </div>
           </div>
+
+          {activeBatch.auditNotes && (
+            <div className="p-gutter-md rounded bg-light-surface-container-low border border-light-outline-variant flex flex-col gap-1">
+              <span className="font-label text-label-sm text-light-on-surface-variant">
+                Audit Scope Note
+              </span>
+              <p className="font-body text-body-sm text-light-on-surface text-pretty">
+                {activeBatch.auditNotes}
+              </p>
+            </div>
+          )}
 
           {activeBatch.insights.narrative && (
             <div className="p-gutter-md rounded bg-status-info-container border border-light-outline-variant">

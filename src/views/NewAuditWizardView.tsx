@@ -30,8 +30,12 @@ import {
   ingestSourceFile,
   switchSpreadsheetSheet,
 } from '../lib/fileParsers';
-import { suggestColumnMappings } from '../lib/geminiClient';
-import { downloadCsv, formatFileSize } from '../lib/formatters';
+import {
+  generateWizardAutofill,
+  suggestColumnMappings,
+  type WizardAutofillField,
+} from '../lib/geminiClient';
+import { downloadCsv, formatFileSize, maskApiKey } from '../lib/formatters';
 import { StatusPill } from '../components/StatusPill';
 import {
   Button,
@@ -215,6 +219,11 @@ export function NewAuditWizardView({
   const [batchId, setBatchId] = useState(
     `Q4-2026-W${53 + existingBatchCount}`
   );
+  const [auditNotes, setAuditNotes] = useState('');
+  const [autofillBusy, setAutofillBusy] = useState<WizardAutofillField | null>(null);
+  const [autofillUndo, setAutofillUndo] = useState<
+    Partial<Record<WizardAutofillField, string>>
+  >({});
   const [activeStep, setActiveStep] = useState<1 | 2 | 3>(1);
   const [aiBusy, setAiBusy] = useState(false);
   const [schemaNormalized, setSchemaNormalized] = useState(false);
@@ -643,6 +652,131 @@ export function NewAuditWizardView({
     );
   };
 
+  const getSanitizedWizardContext = () => {
+    const channelSet = new Set<string>();
+    const currencySet = new Set<CurrencyCode>();
+
+    const checkCcy = (val: string) => {
+      const upper = val.toUpperCase();
+      if (/\bETB\b|\bBIRR\b|\bBR\b/.test(upper)) currencySet.add('ETB');
+      if (/\bEUR\b|€/.test(upper)) currencySet.add('EUR');
+      if (/\bUSD\b|\$/.test(upper)) currencySet.add('USD');
+    };
+
+    for (const ds of loadedList) {
+      const channelHeaders = mappings
+        .filter((m) => m.source === ds.source && m.canonicalField === 'channel')
+        .map((m) => m.rawHeader);
+      const explicitCcyHeaders = ds.headers.filter((h) =>
+        /^(currency|ccy|curr|currency_code)$/i.test(h.trim())
+      );
+      const amountHeaders = mappings
+        .filter(
+          (m) =>
+            m.source === ds.source &&
+            (m.canonicalField === 'gross_amount' ||
+              m.canonicalField === 'net_amount')
+        )
+        .map((m) => m.rawHeader);
+
+      for (const row of ds.rows) {
+        for (const ch of channelHeaders) {
+          const v = (row[ch] ?? '').trim();
+          if (v && v.length <= 32) channelSet.add(v);
+        }
+        for (const ccyH of explicitCcyHeaders) {
+          checkCcy(row[ccyH] ?? '');
+        }
+        for (const amtH of amountHeaders) {
+          checkCcy(row[amtH] ?? '');
+        }
+      }
+    }
+
+    if (currencySet.size === 0) {
+      currencySet.add(currency);
+    }
+
+    return {
+      fileNames: {
+        ledger: datasets.ledger?.fileName ?? 'ledger',
+        processor: datasets.processor?.fileName ?? 'processor',
+        bank: datasets.bank?.fileName ?? 'bank',
+      },
+      rowCounts: {
+        ledger: datasets.ledger?.rows.length ?? 0,
+        processor: datasets.processor?.rows.length ?? 0,
+        bank: datasets.bank?.rows.length ?? 0,
+      },
+      channels: Array.from(channelSet).slice(0, 6),
+      currencies: Array.from(currencySet),
+    };
+  };
+
+  const handleWizardAutofill = async (field: WizardAutofillField) => {
+    if (!step3Unlocked || autofillBusy) return;
+
+    if (!byokReady && !settings.demoMode) {
+      onNotify(
+        'warning',
+        'Add a Gemini API key in Settings (or enable Demo Mode) to use autofill.'
+      );
+      return;
+    }
+
+    const previousValue =
+      field === 'batchId'
+        ? batchId
+        : field === 'batchTitle'
+        ? batchTitle
+        : auditNotes;
+
+    setAutofillBusy(field);
+    const meta = getSanitizedWizardContext();
+    const res = await generateWizardAutofill({
+      field,
+      ...meta,
+      rules,
+      existingBatchCount,
+      apiKey,
+      demoMode: settings.demoMode,
+    });
+    setAutofillBusy(null);
+
+    if (!res.ok || !res.value) {
+      onNotify(res.requiresByok ? 'warning' : 'danger', res.notice);
+      return;
+    }
+
+    setAutofillUndo((prev) => ({ ...prev, [field]: previousValue }));
+    if (field === 'batchId') setBatchId(res.value);
+    else if (field === 'batchTitle') setBatchTitle(res.value);
+    else setAuditNotes(res.value);
+
+    const keyTag =
+      res.mode === 'gemini' ? ` · key=${maskApiKey(apiKey)}` : '';
+    onLogEvent(
+      'AI_AUTOFILL_USED',
+      `Autofilled ${field} (mode=${res.mode}${keyTag}).`,
+      res.mode === 'gemini' ? 'security' : 'info'
+    );
+    onNotify(res.mode === 'gemini' ? 'success' : 'info', res.notice);
+  };
+
+  const handleUndoAutofill = (field: WizardAutofillField) => {
+    const prevVal = autofillUndo[field];
+    if (prevVal === undefined) return;
+    if (field === 'batchId') setBatchId(prevVal);
+    else if (field === 'batchTitle') setBatchTitle(prevVal);
+    else setAuditNotes(prevVal);
+    setAutofillUndo((prev) => {
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+    onNotify('info', 'Reverted field to previous value.');
+  };
+
   const handleRunAudit = () => {
     if (!step3Unlocked || !datasets.ledger || !datasets.processor || !datasets.bank) {
       onNotify(
@@ -664,21 +798,25 @@ export function NewAuditWizardView({
         mappings,
         rules,
       });
+      const trimmedNotes = auditNotes.trim();
+      const finalBatch: AuditBatch = trimmedNotes
+        ? { ...created, auditNotes: trimmedNotes }
+        : created;
       setRunning(false);
-      if (isZeroValueUncomputedBatch(created) || created.ledgerRows === 0) {
+      if (isZeroValueUncomputedBatch(finalBatch) || finalBatch.ledgerRows === 0) {
         onNotify(
           'warning',
           'No valid monetary transactions found. Check your column mappings and try again.'
         );
         onLogEvent(
           'AUDIT_RUN_EMPTY_GUARD',
-          `Prevented saving uncomputed $0 batch ${created.id}; verify transaction ID and amount column mappings.`,
+          `Prevented saving uncomputed $0 batch ${finalBatch.id}; verify transaction ID and amount column mappings.`,
           'warning'
         );
         setActiveStep(2);
         return;
       }
-      onBatchCreated(created);
+      onBatchCreated(finalBatch);
     }, 180);
   };
 
@@ -1664,31 +1802,205 @@ export function NewAuditWizardView({
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-sm sm:w-auto w-full">
             <label className="flex flex-col gap-gutter-xs">
-              <span className="font-label text-label-md text-light-on-surface-variant">
-                Batch ID
+              <span className="font-label text-label-md text-light-on-surface-variant flex items-center justify-between gap-2">
+                <span>Batch ID</span>
+                {autofillUndo.batchId !== undefined && (
+                  <button
+                    type="button"
+                    onClick={() => handleUndoAutofill('batchId')}
+                    className="inline-flex items-center gap-0.5 text-[11px] font-label text-light-primary hover:underline"
+                    title="Revert Batch ID to previous value"
+                  >
+                    <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                      undo
+                    </span>
+                    <span>Undo</span>
+                  </button>
+                )}
               </span>
-              <input
-                type="text"
-                disabled={!step3Unlocked}
-                value={batchId}
-                onChange={(e) => setBatchId(e.target.value)}
-                className="rounded-sm border border-light-outline-variant bg-light-surface px-gutter-md py-gutter-xs font-mono text-mono-sm text-light-on-surface disabled:bg-light-surface-container-low disabled:text-light-on-surface-variant disabled:cursor-not-allowed"
-              />
+              <div className="relative flex items-center">
+                <input
+                  type="text"
+                  disabled={!step3Unlocked}
+                  value={batchId}
+                  onChange={(e) => setBatchId(e.target.value)}
+                  className="w-full rounded-sm border border-light-outline-variant bg-light-surface pl-gutter-md pr-9 py-gutter-xs font-mono text-mono-sm text-light-on-surface disabled:bg-light-surface-container-low disabled:text-light-on-surface-variant disabled:cursor-not-allowed"
+                />
+                <button
+                  type="button"
+                  disabled={!step3Unlocked || autofillBusy === 'batchId'}
+                  aria-disabled={!step3Unlocked || (!byokReady && !settings.demoMode)}
+                  onClick={() => void handleWizardAutofill('batchId')}
+                  title={
+                    byokReady
+                      ? 'Autofill Batch ID with Gemini (sanitized metadata only)'
+                      : settings.demoMode
+                      ? 'Suggest Batch ID locally (Demo Mode)'
+                      : 'Add a Gemini API key in Settings to autofill'
+                  }
+                  aria-label="Autofill Batch ID"
+                  className={`absolute right-1.5 inline-flex items-center justify-center w-6 h-6 rounded-sm transition-colors duration-120 disabled:opacity-40 disabled:cursor-not-allowed ${
+                    byokReady
+                      ? 'text-light-primary hover:bg-light-primary-container'
+                      : settings.demoMode
+                      ? 'text-light-on-surface-variant hover:bg-light-surface-container'
+                      : 'text-light-outline hover:bg-light-surface-container'
+                  }`}
+                >
+                  <span
+                    className={`material-symbols-outlined text-[16px] ${
+                      autofillBusy === 'batchId' ? 'animate-spin' : ''
+                    }`}
+                    aria-hidden="true"
+                  >
+                    {autofillBusy === 'batchId'
+                      ? 'progress_activity'
+                      : byokReady
+                      ? 'auto_awesome'
+                      : 'auto_fix_high'}
+                  </span>
+                </button>
+              </div>
             </label>
             <label className="flex flex-col gap-gutter-xs">
-              <span className="font-label text-label-md text-light-on-surface-variant">
-                Batch Title
+              <span className="font-label text-label-md text-light-on-surface-variant flex items-center justify-between gap-2">
+                <span>Batch Title</span>
+                {autofillUndo.batchTitle !== undefined && (
+                  <button
+                    type="button"
+                    onClick={() => handleUndoAutofill('batchTitle')}
+                    className="inline-flex items-center gap-0.5 text-[11px] font-label text-light-primary hover:underline"
+                    title="Revert Batch Title to previous value"
+                  >
+                    <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                      undo
+                    </span>
+                    <span>Undo</span>
+                  </button>
+                )}
               </span>
-              <input
-                type="text"
-                disabled={!step3Unlocked}
-                value={batchTitle}
-                onChange={(e) => setBatchTitle(e.target.value)}
-                className="rounded-sm border border-light-outline-variant bg-light-surface px-gutter-md py-gutter-xs font-body text-body-sm text-light-on-surface disabled:bg-light-surface-container-low disabled:text-light-on-surface-variant disabled:cursor-not-allowed"
-              />
+              <div className="relative flex items-center">
+                <input
+                  type="text"
+                  disabled={!step3Unlocked}
+                  value={batchTitle}
+                  onChange={(e) => setBatchTitle(e.target.value)}
+                  className="w-full rounded-sm border border-light-outline-variant bg-light-surface pl-gutter-md pr-9 py-gutter-xs font-body text-body-sm text-light-on-surface disabled:bg-light-surface-container-low disabled:text-light-on-surface-variant disabled:cursor-not-allowed"
+                />
+                <button
+                  type="button"
+                  disabled={!step3Unlocked || autofillBusy === 'batchTitle'}
+                  aria-disabled={!step3Unlocked || (!byokReady && !settings.demoMode)}
+                  onClick={() => void handleWizardAutofill('batchTitle')}
+                  title={
+                    byokReady
+                      ? 'Autofill Batch Title with Gemini (sanitized metadata only)'
+                      : settings.demoMode
+                      ? 'Suggest Batch Title locally (Demo Mode)'
+                      : 'Add a Gemini API key in Settings to autofill'
+                  }
+                  aria-label="Autofill Batch Title"
+                  className={`absolute right-1.5 inline-flex items-center justify-center w-6 h-6 rounded-sm transition-colors duration-120 disabled:opacity-40 disabled:cursor-not-allowed ${
+                    byokReady
+                      ? 'text-light-primary hover:bg-light-primary-container'
+                      : settings.demoMode
+                      ? 'text-light-on-surface-variant hover:bg-light-surface-container'
+                      : 'text-light-outline hover:bg-light-surface-container'
+                  }`}
+                >
+                  <span
+                    className={`material-symbols-outlined text-[16px] ${
+                      autofillBusy === 'batchTitle' ? 'animate-spin' : ''
+                    }`}
+                    aria-hidden="true"
+                  >
+                    {autofillBusy === 'batchTitle'
+                      ? 'progress_activity'
+                      : byokReady
+                      ? 'auto_awesome'
+                      : 'auto_fix_high'}
+                  </span>
+                </button>
+              </div>
             </label>
           </div>
         </div>
+
+        {/* Optional Audit Notes with Context-Aware Autofill */}
+        <label className="flex flex-col gap-gutter-xs">
+          <span className="font-label text-label-md text-light-on-surface flex items-center justify-between gap-2">
+            <span>
+              Audit Notes{' '}
+              <span className="font-body text-body-sm text-light-on-surface-variant">
+                (optional)
+              </span>
+            </span>
+            {autofillUndo.auditNotes !== undefined && (
+              <button
+                type="button"
+                onClick={() => handleUndoAutofill('auditNotes')}
+                className="inline-flex items-center gap-0.5 text-[11px] font-label text-light-primary hover:underline"
+                title="Revert Audit Notes to previous value"
+              >
+                <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                  undo
+                </span>
+                <span>Undo</span>
+              </button>
+            )}
+          </span>
+          <div className="relative flex items-center">
+            <input
+              type="text"
+              disabled={!step3Unlocked}
+              value={auditNotes}
+              onChange={(e) => setAuditNotes(e.target.value)}
+              placeholder="e.g., Monthly multi-channel close scope or reviewer instructions..."
+              className="w-full rounded-sm border border-light-outline-variant bg-light-surface pl-gutter-md pr-9 py-gutter-sm font-body text-body-sm text-light-on-surface focus:border-light-primary focus:outline-none focus:ring-1 focus:ring-light-primary disabled:bg-light-surface-container-low disabled:text-light-on-surface-variant disabled:cursor-not-allowed"
+            />
+            <button
+              type="button"
+              disabled={!step3Unlocked || autofillBusy === 'auditNotes'}
+              aria-disabled={!step3Unlocked || (!byokReady && !settings.demoMode)}
+              onClick={() => void handleWizardAutofill('auditNotes')}
+              title={
+                byokReady
+                  ? 'Generate Audit Notes with Gemini (sanitized metadata only)'
+                  : settings.demoMode
+                  ? 'Draft Audit Notes locally (Demo Mode)'
+                  : 'Add a Gemini API key in Settings to autofill'
+              }
+              aria-label="Autofill Audit Notes"
+              className={`absolute right-1.5 inline-flex items-center justify-center w-6 h-6 rounded-sm transition-colors duration-120 disabled:opacity-40 disabled:cursor-not-allowed ${
+                byokReady
+                  ? 'text-light-primary hover:bg-light-primary-container'
+                  : settings.demoMode
+                  ? 'text-light-on-surface-variant hover:bg-light-surface-container'
+                  : 'text-light-outline hover:bg-light-surface-container'
+              }`}
+            >
+              <span
+                className={`material-symbols-outlined text-[16px] ${
+                  autofillBusy === 'auditNotes' ? 'animate-spin' : ''
+                }`}
+                aria-hidden="true"
+              >
+                {autofillBusy === 'auditNotes'
+                  ? 'progress_activity'
+                  : byokReady
+                  ? 'auto_awesome'
+                  : 'auto_fix_high'}
+              </span>
+            </button>
+          </div>
+          <span className="font-body text-[12px] leading-snug text-light-on-surface-variant">
+            {byokReady
+              ? 'Sparkle icon uses Gemini with sanitized metadata only (filenames, channels, currencies, counts, tolerances).'
+              : settings.demoMode
+              ? 'Demo Mode active — suggestion icon drafts locally without calling Gemini.'
+              : 'Configure a BYOK Gemini API key in Settings to enable AI autofill.'}
+          </span>
+        </label>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-gutter-lg">
           <label className="flex flex-col gap-gutter-xs">

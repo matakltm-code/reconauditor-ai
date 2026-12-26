@@ -4,6 +4,8 @@ import type {
   CanonicalField,
   ColumnMapping,
   CsvDataset,
+  CurrencyCode,
+  MatchRules,
   ReconciliationSource,
 } from '../types';
 import { inferCanonicalMappings } from './reconciliation';
@@ -571,3 +573,187 @@ Rules:
     };
   }
 }
+
+export type WizardAutofillField = 'batchTitle' | 'batchId' | 'auditNotes';
+
+export interface WizardAutofillContext {
+  field: WizardAutofillField;
+  fileNames: {
+    ledger: string;
+    processor: string;
+    bank: string;
+  };
+  rowCounts: {
+    ledger: number;
+    processor: number;
+    bank: number;
+  };
+  channels: string[];
+  currencies: CurrencyCode[];
+  rules: MatchRules;
+  existingBatchCount: number;
+  apiKey: string;
+  demoMode: boolean;
+}
+
+export interface WizardAutofillResult {
+  ok: boolean;
+  value: string;
+  mode: 'gemini' | 'local';
+  requiresByok?: boolean;
+  latencyMs: number;
+  notice: string;
+}
+
+function buildLocalWizardSuggestion(ctx: WizardAutofillContext): string {
+  const channelText =
+    ctx.channels.length > 0
+      ? ctx.channels.slice(0, 3).join(' & ')
+      : 'Multi-Channel';
+  const ccyText =
+    ctx.currencies.length > 1
+      ? ctx.currencies.join('/')
+      : ctx.currencies[0] ?? 'USD';
+
+  const now = new Date();
+  const year = now.getUTCFullYear();
+  const startOfYear = Date.UTC(year, 0, 1);
+  const weekNum = Math.max(
+    1,
+    Math.min(53, Math.ceil(((now.getTime() - startOfYear) / 86400000 + 1) / 7))
+  );
+  const quarter = Math.floor(now.getUTCMonth() / 3) + 1;
+
+  if (ctx.field === 'batchId') {
+    const ccyTag = ctx.currencies.length > 1 ? 'MC' : ctx.currencies[0] ?? 'USD';
+    return `Q${quarter}-${year}-W${String(weekNum).padStart(2, '0')}-${ccyTag}-${ctx.existingBatchCount + 1}`;
+  }
+
+  if (ctx.field === 'auditNotes') {
+    const primaryCcy = ctx.currencies[0] ?? 'USD';
+    const strategyLabel =
+      ctx.rules.primaryKeyStrategy === 'exact_id'
+        ? 'exact ID matching'
+        : ctx.rules.primaryKeyStrategy === 'normalized_ref_amount'
+        ? 'normalized ref + amount matching'
+        : 'payout batch grouping';
+    return `3-way audit across ${channelText} (${ccyText}): ${ctx.rowCounts.ledger} ledger, ${ctx.rowCounts.processor} processor, and ${ctx.rowCounts.bank} bank rows using ${strategyLabel} (±${primaryCcy} ${ctx.rules.amountTolerance.toFixed(2)}, ±${ctx.rules.dateWindowDays}d window, ${ctx.rules.feeVariancePct}% fee threshold).`;
+  }
+
+  // batchTitle
+  return `${channelText} ${ccyText} Q${quarter} Settlement Audit`;
+}
+
+function sanitizeAutofillValue(field: WizardAutofillField, raw: string): string {
+  const unwrapped = raw
+    .trim()
+    .replace(/^```(?:\w+)?\s*/i, '')
+    .replace(/```$/i, '')
+    .replace(/^["'`]+|["'`]+$/g, '')
+    .trim();
+
+  if (field === 'batchId') {
+    const cleaned = unwrapped
+      .split('\n')[0]
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9_-]+/g, '-')
+      .replace(/-+/g, '-')
+      .replace(/^-|-$/g, '');
+    return cleaned.slice(0, 32);
+  }
+  if (field === 'batchTitle') {
+    return unwrapped.replace(/\s+/g, ' ').slice(0, 72);
+  }
+  return unwrapped.replace(/\s+/g, ' ').slice(0, 260);
+}
+
+/**
+ * Generates a concise wizard field value using ONLY sanitized audit metadata
+ * (filenames, detected channels/currencies, row counts, tolerances — never raw PII or keys).
+ */
+export async function generateWizardAutofill(
+  ctx: WizardAutofillContext
+): Promise<WizardAutofillResult> {
+  const apiKey = ctx.apiKey.trim();
+
+  if (!ctx.demoMode && !apiKey) {
+    return {
+      ok: false,
+      value: '',
+      mode: 'local',
+      requiresByok: true,
+      latencyMs: 0,
+      notice:
+        'Add a Gemini API key in Settings (or switch on Demo Mode) to autofill this field.',
+    };
+  }
+
+  if (ctx.demoMode || !apiKey) {
+    const suggestion = buildLocalWizardSuggestion(ctx);
+    return {
+      ok: true,
+      value: suggestion,
+      mode: 'local',
+      latencyMs: 0,
+      notice: 'Suggested locally from uploaded metadata (Demo Mode active).',
+    };
+  }
+
+  const sanitizedMetadata = {
+    filenames: ctx.fileNames,
+    rowCounts: ctx.rowCounts,
+    detectedChannels: ctx.channels.slice(0, 6),
+    detectedCurrencies: ctx.currencies,
+    tolerances: {
+      strategy: ctx.rules.primaryKeyStrategy,
+      amountTolerance: ctx.rules.amountTolerance,
+      dateWindowDays: ctx.rules.dateWindowDays,
+      feeVariancePct: ctx.rules.feeVariancePct,
+    },
+    runNumber: ctx.existingBatchCount + 1,
+  };
+
+  const fieldInstruction =
+    ctx.field === 'batchTitle'
+      ? 'Return ONLY a concise, executive-ready settlement audit Batch Title (3 to 7 words, max 65 chars). No quotes, no trailing period.'
+      : ctx.field === 'batchId'
+      ? 'Return ONLY a compact uppercase Batch ID slug using letters, numbers, and hyphens (e.g., Q4-2026-STR-USD-04, max 28 chars). No quotes or spaces.'
+      : 'Return ONLY a crisp 1-sentence Audit Notes scope summary mentioning channels, currencies, row counts, and tolerances (max 220 chars). No quotes.';
+
+  const prompt = `You are helping a finance controller name a 3-way payment reconciliation audit run.
+Using ONLY this sanitized run metadata (no transaction rows or PII):
+${JSON.stringify(sanitizedMetadata)}
+
+Task: ${fieldInstruction}`;
+
+  try {
+    const res = await callGeminiDirect(apiKey, prompt, {
+      timeoutMs: 10000,
+      maxRetries: 1,
+    });
+    const cleaned = sanitizeAutofillValue(ctx.field, res.text);
+    if (!cleaned) {
+      throw new Error('Gemini returned an empty suggestion.');
+    }
+    return {
+      ok: true,
+      value: cleaned,
+      mode: 'gemini',
+      latencyMs: res.latencyMs,
+      notice: `Autofilled via Gemini (${GEMINI_MODEL}) in ${res.latencyMs}ms.`,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      value: '',
+      mode: 'gemini',
+      latencyMs: 0,
+      notice:
+        err instanceof Error
+          ? err.message
+          : 'Gemini autofill failed. Verify your API key in Settings.',
+    };
+  }
+}
+

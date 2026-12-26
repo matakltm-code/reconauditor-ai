@@ -13,6 +13,7 @@ import {
   SAMPLE_LEDGER_CSV,
   SAMPLE_PROCESSOR_CSV,
 } from '../src/lib/sampleData';
+import { generateWizardAutofill } from '../src/lib/geminiClient';
 
 describe('parseCsvText', () => {
   it('parses standard headers, quoted commas, escaped quotes, and ignores blank lines', () => {
@@ -290,3 +291,223 @@ describe('metadata and noise hygiene helpers', () => {
     );
   });
 });
+
+describe('multi-channel 3-way matching fixes', () => {
+  it('matches bank narration tokens when batch_id/txn_id are blank and keeps bankBatches > 0', () => {
+    const ledger = parseCsvText(
+      [
+        'txn_id,gross_amount,settlement_date,channel,currency,status',
+        'TXN-1001,250.00,2026-12-10,Stripe,USD,Captured',
+        'ETH-3001,1500.00,2026-12-10,Telebirr,ETB,Captured',
+        'CHP-4001,800.00,2026-12-10,Chapa,ETB,Captured',
+      ].join('\n'),
+      'ledger',
+      'ledger.csv'
+    );
+    const processor = parseCsvText(
+      [
+        'txn_id,ledger_ref,gross_amount,processor_fee,net_amount,settlement_date,channel,currency,status',
+        'STR-9001,TXN-1001,250.00,7.25,242.75,2026-12-10,Stripe,USD,Settled',
+        'TB-8801,ETH-3001,1500.00,15.00,1485.00,2026-12-10,Telebirr,ETB,Settled',
+        'CH-7701,CHP-4001,800.00,20.00,780.00,2026-12-10,Chapa,ETB,Settled',
+      ].join('\n'),
+      'processor',
+      'processor.csv'
+    );
+    const bank = parseCsvText(
+      [
+        'settlement_date,net_amount,currency,narration,status',
+        '2026-12-11,242.75,USD,"ACH payout for TXN-1001 Stripe settlement",Cleared',
+        '2026-12-11,1485.00,ETB,"Telebirr deposit ref ETH-3001",Cleared',
+        '2026-12-11,780.00,ETB,"Chapa settlement credit CHP-4001",Cleared',
+      ].join('\n'),
+      'bank',
+      'bank.csv'
+    );
+    const mappings = inferCanonicalMappings([ledger, processor, bank]);
+    const batch = runThreeWayReconciliation({
+      batchId: 'NARR-1',
+      title: 'Narration & Multi-Currency Test',
+      ledger,
+      processor,
+      bank,
+      mappings,
+      rules: {
+        primaryKeyStrategy: 'exact_id',
+        amountTolerance: 0.05,
+        dateWindowDays: 2,
+        feeVariancePct: 0.5,
+      },
+    });
+
+    assert.equal(batch.bankBatches, 3);
+    assert.equal(batch.exceptions.length, 0);
+    assert.equal(batch.matchedCount, 3);
+    assert.equal(batch.matchRatePct, 100);
+    assert.ok(batch.currencyBreakdowns && batch.currencyBreakdowns.length === 2);
+
+    const etb = batch.currencyBreakdowns.find((c) => c.currency === 'ETB');
+    const usd = batch.currencyBreakdowns.find((c) => c.currency === 'USD');
+    assert.ok(etb && usd);
+    assert.equal(etb.totalProcessed, 2300);
+    assert.equal(usd.totalProcessed, 250);
+    // Top-level totals must reflect primary currency (ETB has 2 rows vs USD 1 row) — never USD+ETB = 2550
+    assert.equal(batch.currency, 'ETB');
+    assert.equal(batch.totalProcessed, 2300);
+  });
+
+  it('detects duplicate processor charges sharing ledger_ref (TB-8802 & TB-8802-DUP)', () => {
+    const ledger = parseCsvText(
+      [
+        'txn_id,gross_amount,settlement_date,channel,currency,status',
+        'ETH-3002,500.00,2026-12-12,Telebirr,ETB,Captured',
+      ].join('\n'),
+      'ledger',
+      'ledger.csv'
+    );
+    const processor = parseCsvText(
+      [
+        'txn_id,ledger_ref,gross_amount,processor_fee,net_amount,settlement_date,channel,currency,status',
+        'TB-8802,ETH-3002,500.00,5.00,495.00,2026-12-12,Telebirr,ETB,Settled',
+        'TB-8802-DUP,ETH-3002,500.00,5.00,495.00,2026-12-12,Telebirr,ETB,Settled',
+      ].join('\n'),
+      'processor',
+      'processor.csv'
+    );
+    const bank = parseCsvText(
+      [
+        'settlement_date,net_amount,currency,narration,status',
+        '2026-12-12,495.00,ETB,"Telebirr deposit ETH-3002",Cleared',
+      ].join('\n'),
+      'bank',
+      'bank.csv'
+    );
+    const mappings = inferCanonicalMappings([ledger, processor, bank]);
+    const batch = runThreeWayReconciliation({
+      batchId: 'DUP-PROC-1',
+      title: 'Duplicate Processor Test',
+      ledger,
+      processor,
+      bank,
+      mappings,
+      rules: {
+        primaryKeyStrategy: 'exact_id',
+        amountTolerance: 0.05,
+        dateWindowDays: 2,
+        feeVariancePct: 0.25,
+      },
+    });
+
+    const dup = batch.exceptions.find((e) => e.category === 'duplicate');
+    assert.ok(dup, 'should flag duplicate processor charge');
+    assert.equal(dup.referenceId, 'TB-8802-DUP');
+    assert.equal(dup.currency, 'ETB');
+    assert.ok(dup.aiNote.includes('TB-8802'));
+    assert.ok(dup.aiNote.includes('TB-8802-DUP'));
+    assert.ok(dup.aiNote.includes('495.00'), 'should cite actual bank evidence');
+  });
+
+  it('compares explicit expected_fee vs processor_fee and cites bank evidence for missing processor rows', () => {
+    const ledger = parseCsvText(
+      [
+        'txn_id,gross_amount,expected_fee,settlement_date,channel,currency,status',
+        'TXN-FEE-1,200.00,5.80,2026-12-12,Stripe,USD,Captured',
+        'TXN-NOPROC-1,300.00,0.00,2026-12-12,Stripe,USD,Captured',
+      ].join('\n'),
+      'ledger',
+      'ledger.csv'
+    );
+    const processor = parseCsvText(
+      [
+        'txn_id,ledger_ref,gross_amount,processor_fee,net_amount,settlement_date,channel,currency,status',
+        'STR-FEE-1,TXN-FEE-1,200.00,9.80,190.20,2026-12-12,Stripe,USD,Settled',
+      ].join('\n'),
+      'processor',
+      'processor.csv'
+    );
+    const bank = parseCsvText(
+      [
+        'settlement_date,net_amount,currency,narration,status',
+        '2026-12-13,190.20,USD,"Stripe payout TXN-FEE-1",Cleared',
+        '2026-12-13,291.30,USD,"Direct bank wire TXN-NOPROC-1",Cleared',
+      ].join('\n'),
+      'bank',
+      'bank.csv'
+    );
+    const mappings = inferCanonicalMappings([ledger, processor, bank]);
+    const batch = runThreeWayReconciliation({
+      batchId: 'FEE-EXP-1',
+      title: 'Expected Fee & Evidence Test',
+      ledger,
+      processor,
+      bank,
+      mappings,
+      rules: {
+        primaryKeyStrategy: 'exact_id',
+        amountTolerance: 0.05,
+        dateWindowDays: 2,
+        feeVariancePct: 0.25,
+      },
+    });
+
+    const feeExc = batch.exceptions.find((e) => e.referenceId === 'TXN-FEE-1');
+    assert.ok(feeExc);
+    assert.equal(feeExc.category, 'fee_mismatch');
+    assert.equal(feeExc.delta, -4.0);
+    assert.ok(feeExc.aiNote.includes('5.80'));
+    assert.ok(feeExc.aiNote.includes('9.80'));
+
+    const noProcExc = batch.exceptions.find((e) => e.referenceId === 'TXN-NOPROC-1');
+    assert.ok(noProcExc);
+    assert.equal(noProcExc.bank.present, true);
+    assert.ok(
+      noProcExc.aiNote.includes('matched in bank') && noProcExc.aiNote.includes('291.30'),
+      'AI note should cite real bank deposit instead of claiming it is missing'
+    );
+  });
+});
+
+describe('generateWizardAutofill', () => {
+  const baseCtx = {
+    field: 'batchTitle' as const,
+    fileNames: {
+      ledger: 'ledger.csv',
+      processor: 'stripe_chapa.csv',
+      bank: 'bank.csv',
+    },
+    rowCounts: { ledger: 12, processor: 13, bank: 4 },
+    channels: ['Stripe', 'Chapa'],
+    currencies: ['USD', 'ETB'] as Array<'USD' | 'ETB'>,
+    rules: {
+      primaryKeyStrategy: 'exact_id' as const,
+      amountTolerance: 0.05,
+      dateWindowDays: 2,
+      feeVariancePct: 0.25,
+    },
+    existingBatchCount: 2,
+  };
+
+  it('requires BYOK key when Demo Mode is off', async () => {
+    const res = await generateWizardAutofill({
+      ...baseCtx,
+      apiKey: '',
+      demoMode: false,
+    });
+    assert.equal(res.ok, false);
+    assert.equal(res.requiresByok, true);
+  });
+
+  it('returns honest local suggestion when Demo Mode is active', async () => {
+    const res = await generateWizardAutofill({
+      ...baseCtx,
+      apiKey: '',
+      demoMode: true,
+    });
+    assert.equal(res.ok, true);
+    assert.equal(res.mode, 'local');
+    assert.ok(res.value.includes('Stripe'));
+    assert.ok(res.value.includes('USD/ETB'));
+    assert.ok(!/gemini/i.test(res.notice));
+  });
+});
+
