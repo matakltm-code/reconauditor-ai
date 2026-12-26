@@ -528,6 +528,126 @@ describe('multi-channel 3-way matching fixes', () => {
     assert.equal(batch.resolvedExceptionsCount, 0);
     assert.equal(batch.effectiveMatchRatePct, batch.matchRatePct);
   });
+
+  it('parses European decimal commas, respects explicit currency precedence, and prevents cross-currency collisions', () => {
+    const ledger = parseCsvText(
+      [
+        'txn_id,gross_amount,settlement_date,channel,currency,narration,status',
+        'EUR-100,"€1.234,56",2026-12-12,Stripe,EUR,"EU checkout",Captured',
+        'USD-100,200.00,2026-12-12,Stripe,USD,"Mentioned Birr desk note",Captured',
+        'SHARED-REF,100.00,2026-12-12,Stripe,USD,"US order",Captured',
+      ].join('\n'),
+      'ledger',
+      'ledger.csv'
+    );
+    const processor = parseCsvText(
+      [
+        'txn_id,ledger_ref,gross_amount,processor_fee,net_amount,settlement_date,channel,currency,status',
+        'STR-EU-1,EUR-100,"1.234,56","35,80","1.198,76",2026-12-12,Stripe,EUR,Settled',
+        'STR-US-1,USD-100,200.00,5.80,194.20,2026-12-12,Stripe,USD,Settled',
+        'TB-ETB-1,SHARED-REF,100.00,1.50,98.50,2026-12-12,Telebirr,ETB,Settled',
+      ].join('\n'),
+      'processor',
+      'processor.csv'
+    );
+    const bank = parseCsvText(
+      [
+        'settlement_date,net_amount,currency,narration,status',
+        '2026-12-13,"1.198,76",EUR,"Stripe EUR-100",Cleared',
+        '2026-12-13,194.20,USD,"Stripe USD-100",Cleared',
+        '2026-12-13,98.50,ETB,"Telebirr SHARED-REF",Cleared',
+      ].join('\n'),
+      'bank',
+      'bank.csv'
+    );
+    const mappings = inferCanonicalMappings([ledger, processor, bank]);
+    const batch = runThreeWayReconciliation({
+      batchId: 'FX-ISO-1',
+      title: 'FX Isolation & EU Number Format',
+      ledger,
+      processor,
+      bank,
+      mappings,
+      rules: {
+        primaryKeyStrategy: 'exact_id',
+        amountTolerance: 0.05,
+        dateWindowDays: 2,
+        feeVariancePct: 0.25,
+      },
+    });
+
+    const eur = batch.currencyBreakdowns?.find((c) => c.currency === 'EUR');
+    const usd = batch.currencyBreakdowns?.find((c) => c.currency === 'USD');
+    assert.ok(eur && usd);
+    assert.equal(eur.totalProcessed, 1234.56);
+    assert.equal(eur.matchedCount, 1);
+    assert.equal(usd.ledgerRows, 2);
+    // USD-100 matches cleanly (narration word "Birr" does not override explicit USD);
+    // SHARED-REF does NOT cross-match ETB processor row.
+    assert.equal(usd.matchedCount, 1);
+    const crossExc = batch.exceptions.find((e) => e.referenceId === 'SHARED-REF');
+    assert.ok(crossExc);
+    assert.equal(crossExc.category, 'unmatched_deposit');
+    assert.equal(crossExc.processor.present, false);
+  });
+
+  it('catches -RETRY and -REV2 duplicate processor suffixes and separates partial refunds from fee variances', () => {
+    const ledger = parseCsvText(
+      [
+        'txn_id,gross_amount,settlement_date,channel,currency,status',
+        'ORD-500,100.00,2026-12-12,Stripe,USD,Captured',
+        'ORD-600,200.00,2026-12-12,Stripe,USD,Captured',
+        'ORD-700,100.00,2026-12-12,Stripe,USD,Captured',
+      ].join('\n'),
+      'ledger',
+      'ledger.csv'
+    );
+    const processor = parseCsvText(
+      [
+        'txn_id,ledger_ref,gross_amount,processor_fee,net_amount,settlement_date,channel,currency,status',
+        'ORD-500,ORD-500,100.00,2.90,97.10,2026-12-12,Stripe,USD,Settled',
+        'ORD-500-RETRY,ORD-500,100.00,2.90,97.10,2026-12-12,Stripe,USD,Settled',
+        'ORD-600,ORD-600,200.00,5.80,154.20,2026-12-12,Stripe,USD,Settled',
+        'ORD-700,ORD-700,100.00,4.90,95.10,2026-12-12,Stripe,USD,Settled',
+      ].join('\n'),
+      'processor',
+      'processor.csv'
+    );
+    const bank = parseCsvText(
+      [
+        'settlement_date,net_amount,currency,narration,status',
+        '2026-12-13,97.10,USD,"Stripe ORD-500",Cleared',
+        '2026-12-13,154.20,USD,"Stripe ORD-600",Cleared',
+        '2026-12-13,95.10,USD,"Stripe ORD-700",Cleared',
+      ].join('\n'),
+      'bank',
+      'bank.csv'
+    );
+    const mappings = inferCanonicalMappings([ledger, processor, bank]);
+    const batch = runThreeWayReconciliation({
+      batchId: 'DUP-REF-1',
+      title: 'Duplicate Suffix & Refund Split',
+      ledger,
+      processor,
+      bank,
+      mappings,
+      rules: {
+        primaryKeyStrategy: 'exact_id',
+        amountTolerance: 0.05,
+        dateWindowDays: 2,
+        feeVariancePct: 0.25,
+      },
+    });
+
+    const dup = batch.exceptions.find((e) => e.category === 'duplicate');
+    const refund = batch.exceptions.find((e) => e.referenceId === 'ORD-600');
+    const fee = batch.exceptions.find((e) => e.referenceId === 'ORD-700');
+    assert.ok(dup && dup.referenceId === 'ORD-500-RETRY');
+    assert.ok(refund && refund.category === 'partial_refund');
+    assert.equal(refund.delta, -40);
+    assert.ok(fee && fee.category === 'fee_mismatch');
+    assert.equal(fee.delta, -2);
+  });
 });
 
 describe('generateWizardAutofill', () => {

@@ -395,9 +395,17 @@ export function rerunBatchWithTolerances(
     const withinFeeTolerance =
       exc.category === 'fee_mismatch' && feePct <= newRules.feeVariancePct;
 
+    const bankStatusLower = exc.bank.statusLine.toLowerCase();
+    const isUnsettledPending = bankStatusLower.includes('pending');
+    const lagMatch =
+      exc.bank.secondaryLine.match(/(\d+)d\s+lag/i) ??
+      exc.aiNote.match(/(\d+)-day\s+lag/i);
+    const parsedLagDays = lagMatch ? Number.parseInt(lagMatch[1], 10) : null;
     const withinDateWindow =
       exc.category === 'pending_bank_batch' &&
-      newRules.dateWindowDays > source.rules.dateWindowDays;
+      !isUnsettledPending &&
+      parsedLagDays !== null &&
+      parsedLagDays <= newRules.dateWindowDays;
 
     if (withinAmountTolerance || withinFeeTolerance || withinDateWindow) {
       if (exc.category === 'fee_mismatch') {
@@ -515,6 +523,14 @@ export function rerunBatchWithTolerances(
       ? 'review'
       : 'progress';
 
+  const tightenedAny =
+    newRules.amountTolerance < source.rules.amountTolerance ||
+    newRules.dateWindowDays < source.rules.dateWindowDays ||
+    newRules.feeVariancePct < source.rules.feeVariancePct;
+  const tightenSuffix = tightenedAny
+    ? ' Note: tightening tolerances cannot detect newly broken matches without re-uploading source files.'
+    : '';
+
   return {
     ...source,
     id: nextId,
@@ -544,10 +560,10 @@ export function rerunBatchWithTolerances(
         resolvedDeltaCount > 0
           ? `Re-run from ${source.id} with loosened tolerances auto-cleared ${resolvedDeltaCount} prior ${
               resolvedDeltaCount === 1 ? 'exception' : 'exceptions'
-            } (${nextMatchRate.toFixed(1)}% match rate).`
+            } (${nextMatchRate.toFixed(1)}% match rate).${tightenSuffix}`
           : `Re-run from ${source.id} with adjusted tolerances preserved all ${remainingExceptions.length} open ${
               remainingExceptions.length === 1 ? 'exception' : 'exceptions'
-            }.`,
+            }.${tightenSuffix}`,
     },
   };
 }

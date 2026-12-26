@@ -195,7 +195,7 @@ export function WorkspaceSettingsView({
 
   const handleKeyInputChange = (nextValue: string) => {
     setKeyInput(nextValue);
-    saveApiKeyDraft(nextValue);
+    saveApiKeyDraft(nextValue, storageMode);
   };
 
   const handlePasteFromClipboard = async () => {
@@ -215,10 +215,12 @@ export function WorkspaceSettingsView({
       }
       setClipboardStatus('has_text');
       setKeyInput(clipText);
-      saveApiKeyDraft(clipText);
+      saveApiKeyDraft(clipText, storageMode);
       setFeedback({
         tone: 'info',
-        text: `Pasted key (${maskApiKey(clipText)}) into local storage draft — click Save to Browser to activate.`,
+        text: `Pasted key (${maskApiKey(clipText)}) into ${
+          storageMode === 'session' ? 'sessionStorage' : 'localStorage'
+        } draft — click Save to Browser to activate.`,
       });
       onNotify('success', 'API key pasted into input field.');
     } catch {
@@ -485,7 +487,10 @@ export function WorkspaceSettingsView({
                     name="storage-mode"
                     value={opt.id}
                     checked={selected}
-                    onChange={() => setStorageMode(opt.id)}
+                    onChange={() => {
+                      setStorageMode(opt.id);
+                      if (keyInput) saveApiKeyDraft(keyInput, opt.id);
+                    }}
                     className="text-light-primary focus:ring-light-primary shrink-0"
                   />
                   <div className="flex flex-col">

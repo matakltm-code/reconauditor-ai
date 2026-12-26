@@ -144,11 +144,11 @@ function makeBatch(overrides: Partial<AuditBatch> = {}): AuditBatch {
           statusTone: 'info',
         },
         bank: {
-          present: false,
-          amount: null,
-          secondaryLine: 'Missing',
-          statusLine: 'Pending',
-          statusTone: 'warning',
+          present: true,
+          amount: 50,
+          secondaryLine: '2026-12-18 (3d lag)',
+          statusLine: 'Status: Cleared',
+          statusTone: 'info',
         },
       },
     ],
@@ -385,5 +385,70 @@ describe('batchHistory helpers', () => {
     assert.equal(next.feeVariance, 360);
     assert.equal(next.resolvedExceptionsCount, 1);
     assert.equal(next.openExceptionsCount, 2);
+  });
+
+  it('preserves unsettled pending bank rows, checks lag days precisely, and warns when tightening tolerances', () => {
+    const parent = makeBatch({
+      id: 'Q4-LAG-1',
+      exceptions: [
+        {
+          ...makeBatch().exceptions[2],
+          id: 'lag-only-exc',
+          category: 'pending_bank_batch',
+          aiNote: 'Bank lag detected: 4-day lag vs processor date.',
+          bank: {
+            present: true,
+            amount: 50,
+            secondaryLine: '2026-12-19 (4d lag)',
+            statusLine: 'Status: Cleared',
+            statusTone: 'info',
+          },
+        },
+        {
+          ...makeBatch().exceptions[2],
+          id: 'unsettled-exc',
+          category: 'pending_bank_batch',
+          aiNote: 'Bank record is marked "Pending".',
+          bank: {
+            present: true,
+            amount: 75,
+            secondaryLine: '2026-12-19 (3d lag)',
+            statusLine: 'Status: Pending',
+            statusTone: 'info',
+          },
+        },
+      ],
+    });
+
+    // Widening from 2d -> 3d should NOT clear the 4d lag OR the unsettled Pending row
+    const rerun3d = rerunBatchWithTolerances(
+      parent,
+      { ...parent.rules, dateWindowDays: 3 },
+      { id: 'Q4-LAG-3D' },
+      [parent]
+    );
+    assert.equal(rerun3d.exceptions.length, 2);
+
+    // Widening to 5d clears the 4d Cleared lag row, preserves unsettled Pending row
+    const rerun5d = rerunBatchWithTolerances(
+      parent,
+      { ...parent.rules, dateWindowDays: 5 },
+      { id: 'Q4-LAG-5D' },
+      [parent]
+    );
+    assert.equal(rerun5d.exceptions.length, 1);
+    assert.equal(rerun5d.exceptions[0].bank.statusLine, 'Status: Pending');
+
+    // Tightening amountTolerance appends caveat to narrative
+    const tightened = rerunBatchWithTolerances(
+      parent,
+      { ...parent.rules, amountTolerance: 0.01 },
+      { id: 'Q4-TIGHT' },
+      [parent]
+    );
+    assert.ok(
+      tightened.insights.narrative?.includes('tightening tolerances'),
+      'should explain tightening limitation in narrative'
+    );
   });
 });

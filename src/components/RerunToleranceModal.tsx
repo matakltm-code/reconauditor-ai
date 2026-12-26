@@ -96,7 +96,12 @@ export function RerunToleranceModal({
         )
       }
     >
-      {batch && (
+      {batch && (() => {
+        const isTightening =
+          rules.amountTolerance < batch.rules.amountTolerance ||
+          rules.dateWindowDays < batch.rules.dateWindowDays ||
+          rules.feeVariancePct < batch.rules.feeVariancePct;
+        return (
         <>
           <div className="p-gutter-sm rounded border border-light-outline-variant bg-status-info-container/60 text-on-status-info-container flex items-start gap-gutter-xs">
             <span
@@ -112,6 +117,21 @@ export function RerunToleranceModal({
               re-uploading the original source files in a new audit.
             </p>
           </div>
+          {isTightening && (
+            <div className="p-gutter-sm rounded border border-status-warning/40 bg-status-warning-container/70 text-on-status-warning-container flex items-start gap-gutter-xs">
+              <span
+                className="material-symbols-outlined text-[16px] shrink-0 mt-0.5"
+                aria-hidden="true"
+              >
+                warning
+              </span>
+              <p className="font-body text-[12px] leading-snug">
+                One or more values are tighter than{' '}
+                <span className="font-mono">{batch.id}</span>. Previously matched
+                rows will not be re-flagged without re-uploading the source files.
+              </p>
+            </div>
+          )}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
             <label className="flex flex-col gap-gutter-xs">
               <span className="font-label text-label-sm text-light-on-surface">
@@ -250,7 +270,8 @@ export function RerunToleranceModal({
             </label>
           </div>
         </>
-      )}
+        );
+      })()}
     </Modal>
   );
 }

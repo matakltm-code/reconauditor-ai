@@ -883,6 +883,13 @@ export function AuditRunsHistoryView({
                         </span>
                       )}
                     </div>
+                    {(batch.resolvedExceptionsCount ?? 0) > 0 &&
+                      batch.effectiveMatchRatePct !== undefined &&
+                      batch.effectiveMatchRatePct !== batch.matchRatePct && (
+                        <span className="font-label text-[11px] text-light-primary tabular-nums block">
+                          Effective {batch.effectiveMatchRatePct.toFixed(1)}%
+                        </span>
+                      )}
                   </div>
                   <div>
                     <span className="font-label text-label-md text-light-on-surface-variant block">

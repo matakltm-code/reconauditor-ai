@@ -28,7 +28,7 @@ import {
   rerunBatchWithTolerances,
 } from './lib/batchHistory';
 import { createInitialBatches, createInitialLogs } from './lib/sampleData';
-import { maskApiKey, nowUtcTimestamp } from './lib/formatters';
+import { maskApiKey, nowUtcTimestamp, redactApiKeysInText } from './lib/formatters';
 import { MobileBottomNav, TopNav } from './components/TopNav';
 import { Footer } from './components/Footer';
 import { ToastBanner, type ToastMessage, type ToastTone } from './components/Toast';
@@ -133,12 +133,12 @@ export default function App() {
         id: `log-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         timestampUtc: nowUtcTimestamp(),
         eventType,
-        details,
+        details: redactApiKeysInText(details, apiKey),
         severity,
       };
       setLogs((prev) => [entry, ...prev]);
     },
-    []
+    [apiKey]
   );
 
   const byokReady = Boolean(apiKey.trim()) && !settings.demoMode;

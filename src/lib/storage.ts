@@ -5,6 +5,7 @@ import type {
   WorkspaceSettings,
 } from '../types';
 import { isNoiseException, isZeroValueUncomputedBatch } from './reconciliation';
+import { redactApiKeysInText } from './formatters';
 
 const KEYS = {
   geminiKey: 'recon_gemini_key',
@@ -46,18 +47,23 @@ export function readStoredApiKey(): {
 
 export function readApiKeyDraft(): string {
   try {
+    const sessionDraft = window.sessionStorage.getItem(KEYS.geminiKeyDraft);
+    if (sessionDraft) return sessionDraft;
     return window.localStorage.getItem(KEYS.geminiKeyDraft) ?? '';
   } catch {
     return '';
   }
 }
 
-export function saveApiKeyDraft(value: string): void {
+export function saveApiKeyDraft(value: string, mode: StorageMode = 'local'): void {
   try {
-    if (value) {
-      window.localStorage.setItem(KEYS.geminiKeyDraft, value);
+    window.sessionStorage.removeItem(KEYS.geminiKeyDraft);
+    window.localStorage.removeItem(KEYS.geminiKeyDraft);
+    if (!value) return;
+    if (mode === 'session') {
+      window.sessionStorage.setItem(KEYS.geminiKeyDraft, value);
     } else {
-      window.localStorage.removeItem(KEYS.geminiKeyDraft);
+      window.localStorage.setItem(KEYS.geminiKeyDraft, value);
     }
   } catch {
     // Ignore storage errors
@@ -66,6 +72,7 @@ export function saveApiKeyDraft(value: string): void {
 
 export function clearApiKeyDraft(): void {
   try {
+    window.sessionStorage.removeItem(KEYS.geminiKeyDraft);
     window.localStorage.removeItem(KEYS.geminiKeyDraft);
   } catch {
     // Ignore storage errors
@@ -77,6 +84,7 @@ export function saveApiKey(rawKey: string, mode: StorageMode): void {
   try {
     window.sessionStorage.removeItem(KEYS.geminiKey);
     window.localStorage.removeItem(KEYS.geminiKey);
+    window.sessionStorage.removeItem(KEYS.geminiKeyDraft);
     window.localStorage.removeItem(KEYS.geminiKeyDraft);
     if (trimmed) {
       if (mode === 'session') {
@@ -95,6 +103,7 @@ export function clearApiKey(): void {
   try {
     window.sessionStorage.removeItem(KEYS.geminiKey);
     window.localStorage.removeItem(KEYS.geminiKey);
+    window.sessionStorage.removeItem(KEYS.geminiKeyDraft);
     window.localStorage.removeItem(KEYS.geminiKeyDraft);
   } catch {
     // Ignore storage errors
@@ -212,9 +221,14 @@ export function readStoredLogs(): AuditLogEvent[] {
     if (!raw) return [];
     const parsed = JSON.parse(raw) as AuditLogEvent[];
     if (Array.isArray(parsed)) {
-      return parsed.filter(
-        (entry) => !(entry.id === 'log-3' && entry.details.includes('AIza'))
-      );
+      return parsed
+        .filter(
+          (entry) => !(entry.id === 'log-3' && entry.details.includes('AIza'))
+        )
+        .map((entry) => ({
+          ...entry,
+          details: redactApiKeysInText(entry.details ?? ''),
+        }));
     }
   } catch {
     // Fallback to empty array

@@ -57,7 +57,7 @@ interface ExceptionsQueueViewProps {
   onNotify: (tone: 'success' | 'info' | 'warning' | 'danger', text: string) => void;
 }
 
-type QueueTab = 'all_open' | ExceptionCategory | 'resolved';
+type QueueTab = 'all_open' | ExceptionCategory | 'flagged' | 'resolved';
 
 function legToneClasses(leg: ThreeWayLeg): {
   card: string;
@@ -118,6 +118,11 @@ export function ExceptionsQueueView({
   const [hideNoise, setHideNoise] = useState(true);
   const [autoAdvance, setAutoAdvance] = useState(true);
   const [drawerOpen, setDrawerOpen] = useState(false);
+
+  useEffect(() => {
+    setBatchFilter(initialBatchFilter);
+    setSelectedId(initialExceptionId);
+  }, [initialBatchFilter, initialExceptionId]);
   const [pendingAction, setPendingAction] = useState<{
     status: 'fee_written_off' | 'flagged';
     batchId: string;
@@ -158,13 +163,21 @@ export function ExceptionsQueueView({
       pending_bank_batch: open.filter(
         (e) => e.category === 'pending_bank_batch'
       ).length,
-      resolved: allExceptions.filter((e) => e.status !== 'open').length,
+      flagged: allExceptions.filter((e) => e.status === 'flagged').length,
+      resolved: allExceptions.filter(
+        (e) => e.status === 'matched' || e.status === 'fee_written_off'
+      ).length,
     };
   }, [allExceptions]);
 
   const filteredList = useMemo(() => {
+    if (tab === 'flagged') {
+      return allExceptions.filter((e) => e.status === 'flagged');
+    }
     if (tab === 'resolved') {
-      return allExceptions.filter((e) => e.status !== 'open');
+      return allExceptions.filter(
+        (e) => e.status === 'matched' || e.status === 'fee_written_off'
+      );
     }
     const open = allExceptions.filter((e) => e.status === 'open');
     if (tab === 'all_open') return open;
@@ -329,6 +342,12 @@ export function ExceptionsQueueView({
       count: counts.partial_refund,
     },
     { id: 'duplicate', label: 'Potential Duplicates', count: counts.duplicate },
+    {
+      id: 'pending_bank_batch',
+      label: 'Pending Bank',
+      count: counts.pending_bank_batch,
+    },
+    { id: 'flagged', label: 'Flagged', count: counts.flagged },
     { id: 'resolved', label: 'Resolved', count: counts.resolved },
   ];
 

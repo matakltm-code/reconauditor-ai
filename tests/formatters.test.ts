@@ -4,6 +4,7 @@ import {
   formatFileSize,
   formatMoney,
   maskApiKey,
+  redactApiKeysInText,
 } from '../src/lib/formatters';
 
 describe('formatters', () => {
@@ -34,5 +35,19 @@ describe('formatters', () => {
     assert.equal(formatFileSize(512), '512 B');
     assert.equal(formatFileSize(2048), '2 KB');
     assert.equal(formatFileSize(2 * 1024 * 1024), '2.0 MB');
+  });
+
+  it('redacts Google API key patterns and explicit secrets in error/log text', () => {
+    const fakeKey = 'AIzaSyTestSecretKey1234567890AbCdEf';
+    const raw = `Error calling API with key=${fakeKey} and alt=AIzaSyAnotherFakeKey9876543210XyZ`;
+    const scrubbed = redactApiKeysInText(raw, fakeKey);
+    assert.ok(!scrubbed.includes(fakeKey));
+    assert.ok(!scrubbed.includes('AIzaSyAnotherFakeKey9876543210XyZ'));
+    assert.ok(scrubbed.includes('[redacted-key]'));
+
+    const customSecret = 'CustomSecretValue999';
+    const scrubbedCustom = redactApiKeysInText(`Leak: ${customSecret}`, customSecret);
+    assert.ok(!scrubbedCustom.includes(customSecret));
+    assert.ok(scrubbedCustom.includes('Cust••••••••e999'));
   });
 });

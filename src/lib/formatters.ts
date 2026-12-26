@@ -52,6 +52,22 @@ export function maskApiKey(rawKey: string): string {
   return `${trimmed.slice(0, 4)}••••••••${trimmed.slice(-4)}`;
 }
 
+const GOOGLE_KEY_PATTERN = /AIza[0-9A-Za-z_\-]{10,}/g;
+
+/**
+ * Redacts literal API key values and Google AIza* key patterns from arbitrary
+ * error messages, notices, and audit log details.
+ */
+export function redactApiKeysInText(text: string, explicitKey?: string): string {
+  if (!text) return '';
+  let out = text.replace(GOOGLE_KEY_PATTERN, '[redacted-key]');
+  const trimmed = explicitKey?.trim() ?? '';
+  if (trimmed.length >= 8) {
+    out = out.split(trimmed).join(maskApiKey(trimmed));
+  }
+  return out;
+}
+
 export function nowUtcTimestamp(): string {
   const d = new Date();
   const pad = (n: number) => String(n).padStart(2, '0');
@@ -84,7 +100,16 @@ export function formatMonthDay(isoDate: string): string {
 }
 
 function escapeCsvCell(value: string | number | null | undefined): string {
-  const str = value == null ? '' : String(value);
+  if (value == null) return '';
+  let str = String(value);
+  // Neutralize spreadsheet formula execution for non-numeric strings starting with =, +, -, @, tab, or CR
+  if (
+    typeof value === 'string' &&
+    /^[=+\-@\t\r]/.test(str) &&
+    !/^-?\d+(?:\.\d+)?$/.test(str.trim())
+  ) {
+    str = `'${str}`;
+  }
   if (/[",\n\r]/.test(str)) {
     return `"${str.replace(/"/g, '""')}"`;
   }

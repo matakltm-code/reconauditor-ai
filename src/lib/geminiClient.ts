@@ -9,6 +9,7 @@ import type {
   ReconciliationSource,
 } from '../types';
 import { inferCanonicalMappings } from './reconciliation';
+import { redactApiKeysInText } from './formatters';
 
 const GEMINI_MODEL = 'gemini-2.5-flash';
 const GEMINI_ENDPOINT = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
@@ -76,7 +77,7 @@ async function callGeminiParts(
 
       if (!response.ok) {
         const errBody = await response.text().catch(() => '');
-        const shortDetail = errBody.slice(0, 180);
+        const shortDetail = redactApiKeysInText(errBody.slice(0, 180), apiKey);
         const shouldRetry = response.status === 429 || response.status >= 500;
         if (shouldRetry && attempt < maxRetries) {
           await new Promise((r) => setTimeout(r, 400 * (attempt + 1)));
@@ -108,7 +109,7 @@ async function callGeminiParts(
         isAbort
           ? 'Connection timed out reaching Gemini API.'
           : err instanceof Error
-          ? err.message
+          ? redactApiKeysInText(err.message, apiKey)
           : 'Network error calling Gemini API.'
       );
       if (attempt < maxRetries && !isAbort) {

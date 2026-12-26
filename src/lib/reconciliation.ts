@@ -274,9 +274,40 @@ export function inferCanonicalMappings(datasets: CsvDataset[]): ColumnMapping[] 
 
 function parseNumber(raw: string | undefined): number {
   if (!raw) return 0;
-  const cleaned = raw.replace(/[^0-9.\-]/g, '');
+  let trimmed = raw.trim();
+  if (!trimmed) return 0;
+
+  // Handle accounting negatives like (125.00)
+  let negative = false;
+  if (/^\(.*\)$/.test(trimmed)) {
+    negative = true;
+    trimmed = trimmed.slice(1, -1).trim();
+  }
+
+  let cleaned = trimmed.replace(/[^0-9.,\-]/g, '');
+  if (!cleaned) return 0;
+
+  // Handle European decimal commas (e.g. "1.234,56" -> "1234.56" or "15,00" -> "15.00")
+  const lastComma = cleaned.lastIndexOf(',');
+  const lastDot = cleaned.lastIndexOf('.');
+  if (lastComma > -1 && lastDot > -1) {
+    if (lastComma > lastDot) {
+      cleaned = cleaned.replace(/\./g, '').replace(',', '.');
+    } else {
+      cleaned = cleaned.replace(/,/g, '');
+    }
+  } else if (lastComma > -1) {
+    const decimals = cleaned.length - lastComma - 1;
+    if (decimals === 1 || decimals === 2) {
+      cleaned = cleaned.replace(',', '.');
+    } else {
+      cleaned = cleaned.replace(/,/g, '');
+    }
+  }
+
   const n = Number.parseFloat(cleaned);
-  return Number.isFinite(n) ? n : 0;
+  if (!Number.isFinite(n)) return 0;
+  return negative ? -Math.abs(n) : n;
 }
 
 function normalizeId(raw: string | undefined): string {
@@ -457,21 +488,32 @@ function findHeaderByRegex(headers: string[], regex: RegExp): string | undefined
   return headers.find((h) => regex.test(h.trim()));
 }
 
+function detectCurrencyToken(text: string): CurrencyCode | null {
+  const upper = text.toUpperCase();
+  if (/\bETB\b|\bBIRR\b/.test(upper)) return 'ETB';
+  if (/\bEUR\b|€/.test(upper)) return 'EUR';
+  if (/\bUSD\b|\$/.test(upper)) return 'USD';
+  return null;
+}
+
 function detectRowCurrency(
   rawCurrency: string,
   amountText: string,
-  narration: string
+  narration: string,
+  defaultCurrency: CurrencyCode = 'USD'
 ): CurrencyCode {
-  const combined = `${rawCurrency} ${amountText} ${narration}`.toUpperCase();
-  if (/\bETB\b|\bBIRR\b/.test(combined)) return 'ETB';
-  if (/\bEUR\b|€/.test(combined)) return 'EUR';
-  if (/\bUSD\b|\$/.test(combined)) return 'USD';
-  return 'USD';
+  return (
+    detectCurrencyToken(rawCurrency) ??
+    detectCurrencyToken(amountText) ??
+    detectCurrencyToken(narration) ??
+    defaultCurrency
+  );
 }
 
 function mapRowsForSource(
   ds: CsvDataset,
-  mappings: ColumnMapping[]
+  mappings: ColumnMapping[],
+  defaultCurrency: CurrencyCode = 'USD'
 ): NormalizedRow[] {
   const fieldMap: Partial<Record<CanonicalField, string>> = {};
   for (const m of mappings) {
@@ -569,7 +611,8 @@ function mapRowsForSource(
     const currency = detectRowCurrency(
       currencyHeader ? raw[currencyHeader] ?? '' : '',
       `${grossText} ${netText}`,
-      narration
+      narration,
+      defaultCurrency
     );
 
     const date = normalizeDate(
@@ -618,17 +661,27 @@ export interface RunReconciliationParams {
   bank: CsvDataset;
   mappings: ColumnMapping[];
   rules: MatchRules;
+  defaultCurrency?: CurrencyCode;
 }
 
 export function runThreeWayReconciliation(
   params: RunReconciliationParams
 ): AuditBatch {
   const startedAt = performance.now();
-  const { batchId, title, ledger, processor, bank, mappings, rules } = params;
+  const {
+    batchId,
+    title,
+    ledger,
+    processor,
+    bank,
+    mappings,
+    rules,
+    defaultCurrency = 'USD',
+  } = params;
 
-  const ledgerRows = mapRowsForSource(ledger, mappings);
-  const procRows = mapRowsForSource(processor, mappings);
-  const bankRows = mapRowsForSource(bank, mappings);
+  const ledgerRows = mapRowsForSource(ledger, mappings, defaultCurrency);
+  const procRows = mapRowsForSource(processor, mappings, defaultCurrency);
+  const bankRows = mapRowsForSource(bank, mappings, defaultCurrency);
 
   // Build multi-key processor lookup (txnId, ledgerRef, stripped dup base, tokens)
   const procByKey = new Map<string, number[]>();
@@ -787,6 +840,7 @@ export function runThreeWayReconciliation(
       const hits = procByKey.get(k);
       if (hits) {
         for (const h of hits) {
+          if (procRows[h].currency !== lRow.currency) continue;
           if (
             procRows[h].txnId === lRow.txnId ||
             stripDupSuffix(procRows[h].txnId) === stripDupSuffix(lRow.txnId) ||
@@ -1024,10 +1078,12 @@ export function runThreeWayReconciliation(
         : 0;
     const isPartialRefund =
       pMatch.status.toLowerCase().includes('refund') ||
-      (lRow.grossAmount - pMatch.grossAmount > rules.amountTolerance &&
+      (lRow.grossAmount > 0 &&
+        lRow.grossAmount - pMatch.grossAmount > rules.amountTolerance &&
         pMatch.grossAmount > 0 &&
         pMatch.grossAmount < lRow.grossAmount) ||
-      (netShortfall > Math.max(rules.amountTolerance, 0.5) &&
+      (lRow.grossAmount > 0 &&
+        netShortfall > Math.max(rules.amountTolerance, 0.5) &&
         !pMatch.status.toLowerCase().includes('fee'));
 
     if (isPartialRefund) {

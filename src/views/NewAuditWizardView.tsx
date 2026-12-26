@@ -797,6 +797,7 @@ export function NewAuditWizardView({
         bank: datasets.bank!,
         mappings,
         rules,
+        defaultCurrency: settings.currency,
       });
       const trimmedNotes = auditNotes.trim();
       const finalBatch: AuditBatch = trimmedNotes

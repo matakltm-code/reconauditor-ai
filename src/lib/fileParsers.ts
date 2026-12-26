@@ -653,27 +653,36 @@ async function extractPdfTextLayer(
     const page = await pdf.getPage(p);
     const content = await page.getTextContent();
     // Group text items by rounded Y coordinate so table rows stay intact
-    const lines = new Map<number, Array<{ x: number; str: string }>>();
+    const lines = new Map<
+      number,
+      Array<{ x: number; width: number; str: string }>
+    >();
     for (const item of content.items) {
       if (!('str' in item) || !item.str.trim()) continue;
       const transform = item.transform as number[];
       const x = transform?.[4] ?? 0;
+      const width =
+        typeof (item as { width?: unknown }).width === 'number' &&
+        Number.isFinite((item as { width: number }).width)
+          ? (item as { width: number }).width
+          : 0;
       const y = Math.round((transform?.[5] ?? 0) / 3) * 3;
       const group = lines.get(y) ?? [];
-      group.push({ x, str: item.str.trim() });
+      group.push({ x, width, str: item.str.trim() });
       lines.set(y, group);
     }
     const sortedYs = Array.from(lines.keys()).sort((a, b) => b - a);
     const pageLines = sortedYs.map((y) => {
       const cells = lines.get(y)!.sort((a, b) => a.x - b.x);
-      // Join items with double-space when horizontal gaps indicate separate columns
+      // Join items with double-space when visual gap after previous item's end indicates a column break
       let rowText = '';
       for (let i = 0; i < cells.length; i++) {
         if (i === 0) {
           rowText = cells[i].str;
         } else {
-          const gap = cells[i].x - cells[i - 1].x;
-          rowText += gap > 40 ? `  ${cells[i].str}` : ` ${cells[i].str}`;
+          const prevEnd = cells[i - 1].x + cells[i - 1].width;
+          const gap = cells[i].x - prevEnd;
+          rowText += gap > 12 ? `  ${cells[i].str}` : ` ${cells[i].str}`;
         }
       }
       return rowText;
