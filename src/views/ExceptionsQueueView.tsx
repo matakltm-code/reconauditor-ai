@@ -8,6 +8,7 @@ import type {
   ThreeWayLeg,
   WorkspaceSettings,
 } from '../types';
+import { compareWithPriorBatch } from '../lib/batchHistory';
 import { downloadCsv, formatMoney } from '../lib/formatters';
 import { explainExceptionWithGemini } from '../lib/geminiClient';
 import { isNoiseException } from '../lib/reconciliation';
@@ -184,6 +185,18 @@ export function ExceptionsQueueView({
     return batches.find((b) => b.id === selectedException.batchId) ?? null;
   }, [batches, selectedException]);
 
+  const activeFilterBatch = useMemo(() => {
+    if (batchFilter === 'all') return null;
+    return batches.find((b) => b.id === batchFilter) ?? null;
+  }, [batches, batchFilter]);
+
+  const activeFilterComparison = useMemo(() => {
+    if (!activeFilterBatch) return null;
+    return compareWithPriorBatch(batches, activeFilterBatch);
+  }, [batches, activeFilterBatch]);
+
+  const inspectorCurrency = selectedBatch?.currency ?? activeFilterBatch?.currency ?? currency;
+
   const selectedIndex = useMemo(() => {
     if (!selectedException) return -1;
     return filteredList.findIndex((e) => e.id === selectedException.id);
@@ -354,17 +367,80 @@ export function ExceptionsQueueView({
         }
       />
 
+      {/* Scoped Run Breadcrumb & Period Delta Strip */}
+      {activeFilterBatch && (
+        <section
+          aria-label="Scoped audit run comparison"
+          className="bg-light-surface border border-light-outline-variant rounded-lg px-gutter-md sm:px-gutter-lg py-gutter-sm flex flex-col sm:flex-row sm:items-center sm:justify-between gap-gutter-xs"
+        >
+          <div className="flex flex-wrap items-center gap-gutter-xs text-[12px] font-body">
+            <button
+              type="button"
+              onClick={() => {
+                setBatchFilter('all');
+                setSelectedId(null);
+              }}
+              className="text-light-primary hover:underline font-label"
+            >
+              All Audits
+            </button>
+            <span className="text-light-outline" aria-hidden="true">
+              /
+            </span>
+            <span className="font-mono text-light-on-surface">
+              {activeFilterBatch.id}
+            </span>
+            <span className="font-label text-[10.5px] px-1.5 py-0.5 rounded-sm bg-light-surface-container-low border border-light-outline-variant text-light-on-surface-variant">
+              {activeFilterBatch.currency ?? currency}
+            </span>
+          </div>
+          {activeFilterComparison && (
+            <div className="flex flex-wrap items-center gap-gutter-md font-label text-[12px] tabular-nums">
+              <span className="text-light-on-surface-variant">
+                vs {activeFilterComparison.priorBatch.id}:
+              </span>
+              <span
+                className={
+                  activeFilterComparison.matchRateDeltaPct > 0
+                    ? 'text-status-success'
+                    : activeFilterComparison.matchRateDeltaPct < 0
+                    ? 'text-status-danger'
+                    : 'text-light-on-surface-variant'
+                }
+              >
+                Match {activeFilterComparison.matchRateDeltaPct > 0 ? '+' : ''}
+                {activeFilterComparison.matchRateDeltaPct.toFixed(1)}%
+              </span>
+              <span
+                className={
+                  activeFilterComparison.openExceptionDelta < 0
+                    ? 'text-status-success'
+                    : activeFilterComparison.openExceptionDelta > 0
+                    ? 'text-status-danger'
+                    : 'text-light-on-surface-variant'
+                }
+              >
+                Open {activeFilterComparison.openExceptionDelta > 0 ? '+' : ''}
+                {activeFilterComparison.openExceptionDelta}
+              </span>
+            </div>
+          )}
+        </section>
+      )}
+
       {/* Category Tabs + Noise Filter Toggle */}
       <section
         aria-label="Exception categories"
-        className="flex flex-col md:flex-row md:items-center md:justify-between gap-gutter-sm"
+        className="flex flex-col md:flex-row md:items-center md:justify-between gap-gutter-sm min-w-0"
       >
-        <SegmentedTabs
-          ariaLabel="Exception queue filter"
-          tabs={tabs}
-          value={tab}
-          onChange={setTab}
-        />
+        <div className="min-w-0 flex-1">
+          <SegmentedTabs
+            ariaLabel="Exception queue filter"
+            tabs={tabs}
+            value={tab}
+            onChange={setTab}
+          />
+        </div>
 
         <label className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded bg-light-surface border border-light-outline-variant cursor-pointer select-none shrink-0 self-start md:self-auto">
           <input
@@ -472,7 +548,11 @@ export function ExceptionsQueueView({
                                 : 'text-status-danger'
                             }`}
                           >
-                            {formatMoney(exc.delta, currency)}
+                            {formatMoney(
+                              exc.delta,
+                              batches.find((b) => b.id === exc.batchId)?.currency ??
+                                currency
+                            )}
                           </span>
                         </td>
                       </tr>
@@ -492,7 +572,7 @@ export function ExceptionsQueueView({
                 {selectedIndex + 1} of {filteredList.length} · {counts.all_open} open
               </span>
               <span className="font-mono text-mono-sm text-light-on-surface tabular-nums truncate">
-                Net Variance: {formatMoney(selectedException.delta, currency)}
+                Net Variance: {formatMoney(selectedException.delta, inspectorCurrency)}
               </span>
             </div>
             <div className="flex items-center gap-1 shrink-0">
@@ -576,7 +656,7 @@ export function ExceptionsQueueView({
                         : 'text-light-on-surface'
                     }`}
                   >
-                    {formatMoney(selectedException.delta, currency)}
+                    {formatMoney(selectedException.delta, inspectorCurrency)}
                   </span>
                 </div>
               </header>
@@ -617,7 +697,7 @@ export function ExceptionsQueueView({
                         className={`font-title text-title-lg tabular-nums ${cls.amount}`}
                       >
                         {leg.amount !== null
-                          ? formatMoney(leg.amount, currency)
+                          ? formatMoney(leg.amount, inspectorCurrency)
                           : '—'}
                         {label.startsWith('2.') && leg.present ? ' net' : ''}
                       </span>
@@ -772,7 +852,7 @@ export function ExceptionsQueueView({
                   Net Variance
                 </span>
                 <span className="font-mono text-mono-sm font-semibold tabular-nums text-light-on-surface">
-                  {formatMoney(pendingAction.delta, currency)}
+                  {formatMoney(pendingAction.delta, inspectorCurrency)}
                 </span>
               </div>
               {pendingAction.note.trim() && (

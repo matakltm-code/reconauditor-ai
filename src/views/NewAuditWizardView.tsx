@@ -24,6 +24,7 @@ import {
   runThreeWayReconciliation,
 } from '../lib/reconciliation';
 import {
+  ACCEPTED_EXTENSIONS,
   ACCEPTED_FILE_INPUT_TYPES,
   formatIngestionLogDetails,
   ingestSourceFile,
@@ -378,7 +379,7 @@ export function NewAuditWizardView({
     setSchemaNormalized(false);
     setCollapsedSources({ ledger: false, processor: false, bank: false });
     setMappingNotice(
-      'All source files cleared. Upload 3 files (CSV, TSV, XLSX, PDF, DOCX, TXT, RTF, or scanned image) or click Load Sample Dataset.'
+      'All source files cleared. Upload 3 source files or click Load Sample Dataset.'
     );
     setActiveStep(1);
     onLogEvent(
@@ -390,6 +391,27 @@ export function NewAuditWizardView({
   };
 
   const processFile = async (source: ReconciliationSource, file: File) => {
+    const dotIdx = file.name.lastIndexOf('.');
+    const ext = dotIdx >= 0 ? file.name.slice(dotIdx).toLowerCase() : '';
+    const isSupported = (ACCEPTED_EXTENSIONS as readonly string[]).includes(ext);
+
+    if (!isSupported) {
+      const message = `Unsupported file type (${ext || 'unknown'}). Please choose a spreadsheet, document, or statement image.`;
+      setCollapsedSources((prev) => ({ ...prev, [source]: false }));
+      setSlotFeedback((prev) => ({
+        ...prev,
+        [source]: {
+          busy: false,
+          status: 'error',
+          fileName: file.name,
+          format: ext ? ext.slice(1).toUpperCase() : 'FILE',
+          message,
+        },
+      }));
+      onNotify('danger', `${file.name}: ${message}`);
+      return;
+    }
+
     setSlotFeedback((prev) => ({
       ...prev,
       [source]: { busy: true, fileName: file.name },
@@ -705,7 +727,7 @@ export function NewAuditWizardView({
       {/* Header */}
       <PageHeader
         title="New 3-Way Audit & Column Mapping Wizard"
-        description="Upload spreadsheets, PDFs, Word docs, text files, or scanned statement images, normalize columns, and run deterministic 3-way matching."
+        description="Upload your three settlement sources, verify column mappings, and run deterministic 3-way matching locally in your browser."
         actions={
           <>
             {loadedList.length > 0 && (
@@ -730,29 +752,21 @@ export function NewAuditWizardView({
         }
       />
 
-      {/* Browser-Only Privacy Notice */}
+      {/* Concise Browser-Only Privacy Notice */}
       <aside
         role="alert"
-        className="bg-status-warning-container border border-light-outline-variant rounded-lg p-gutter-lg flex items-start gap-gutter-md"
+        className="bg-status-warning-container border border-light-outline-variant rounded-lg px-gutter-lg py-gutter-md flex items-center gap-gutter-sm"
       >
         <span
-          className="material-symbols-outlined text-title-lg text-on-status-warning-container shrink-0"
+          className="material-symbols-outlined text-[18px] text-on-status-warning-container shrink-0"
           aria-hidden="true"
         >
           shield
         </span>
-        <div className="flex flex-col gap-gutter-xs">
-          <h2 className="font-title text-title-md text-on-status-warning-container">
-            Data Privacy &amp; Browser-Only Processing
-          </h2>
-          <p className="font-body text-body-sm text-on-status-warning-container text-pretty">
-            Use non-sensitive test files — never upload real bank statements,
-            PII, or credentials. CSV, TSV, Excel, DOCX, TXT, RTF, and text-layer
-            PDFs parse locally in your browser. Scanned PDFs and images
-            (PNG/JPG/WEBP) are sent directly from your browser to Gemini only
-            when BYOK Ready mode is active — never to an application backend.
-          </p>
-        </div>
+        <p className="font-body text-body-sm text-on-status-warning-container">
+          Use non-sensitive test files only. Processing runs locally in your
+          browser; scanned images use Gemini directly only when a BYOK key is active.
+        </p>
       </aside>
 
       {/* 3-Step Sequential Stepper + Inline Prerequisite Checklist */}
@@ -949,34 +963,6 @@ export function NewAuditWizardView({
         </div>
       </nav>
 
-      {/* Supported Formats Summary Strip */}
-      <section
-        aria-label="Supported upload formats"
-        className="flex flex-wrap items-center justify-between gap-gutter-sm px-gutter-md py-gutter-sm rounded-lg bg-light-surface border border-light-outline-variant"
-      >
-        <div className="flex flex-wrap items-center gap-gutter-sm text-body-sm font-body text-light-on-surface-variant">
-          <span className="font-label text-label-sm text-light-on-surface">
-            Supported:
-          </span>
-          <span className="font-mono text-[11px] px-1.5 py-0.5 rounded-sm bg-light-surface-container text-light-on-surface border border-light-outline-variant">
-            .csv .tsv .xlsx .xls
-          </span>
-          <span className="font-mono text-[11px] px-1.5 py-0.5 rounded-sm bg-light-surface-container text-light-on-surface border border-light-outline-variant">
-            .pdf .docx .doc .txt .rtf
-          </span>
-          <span className="font-mono text-[11px] px-1.5 py-0.5 rounded-sm bg-status-info-container text-on-status-info-container border border-light-outline-variant">
-            .png .jpg .jpeg .webp
-          </span>
-        </div>
-        <span className="font-body text-[12px] text-light-on-surface-variant">
-          {byokReady
-            ? 'BYOK Ready: scanned PDFs & images use Gemini multimodal extraction'
-            : settings.demoMode
-            ? 'Demo Mode: spreadsheets & text docs parse locally; images/scans need BYOK key'
-            : 'No API key saved: spreadsheets & text docs parse locally; add a key in Settings for scans/images'}
-        </span>
-      </section>
-
       {/* Step 1: 3 Source Dropzones (completed cards collapse for shorter mobile scroll) */}
       <section
         aria-label="Upload 3 sources"
@@ -1147,13 +1133,10 @@ export function NewAuditWizardView({
                           ? ` · ${pageCount} ${pageCount === 1 ? 'page' : 'pages'}`
                           : ''
                       }`
-                    : 'Spreadsheets, PDF, DOCX, TXT, RTF, or Images (max 15 MB)'}
+                    : byokReady
+                    ? 'Max 15 MB · AI OCR enabled'
+                    : 'Max 15 MB · Local parsing'}
                 </span>
-                {!ds && (
-                  <span className="font-mono text-[10px] text-light-on-surface-variant/80 tracking-tight">
-                    CSV · TSV · XLSX · XLS · PDF · DOCX · DOC · PNG · JPG · WEBP
-                  </span>
-                )}
                 <input
                   type="file"
                   accept={ACCEPTED_FILE_INPUT_TYPES}
@@ -1627,12 +1610,17 @@ export function NewAuditWizardView({
                   ? 'Core columns mapped (Transaction ID, Amount, Date). Ready for match rules.'
                   : `Missing required mapping: ${missingCoreFields.join(', ')}.`}
               </span>
-              {step2Complete && activeStep < 3 && (
+              {step2Complete && (
                 <Button
                   variant="secondary"
                   size="sm"
                   icon="arrow_downward"
-                  onClick={() => setActiveStep(3)}
+                  onClick={() => {
+                    setActiveStep(3);
+                    document
+                      .getElementById('step-3-rules')
+                      ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  }}
                 >
                   Continue to Match Rules
                 </Button>
@@ -1644,8 +1632,9 @@ export function NewAuditWizardView({
 
       {/* Step 3: Match Rule Controls & Run CTA */}
       <section
+        id="step-3-rules"
         aria-label="Matching rules configuration"
-        className={`bg-light-surface border border-light-outline-variant rounded-lg p-gutter-lg sm:p-gutter-xl flex flex-col gap-gutter-lg ${
+        className={`scroll-mt-20 bg-light-surface border border-light-outline-variant rounded-lg p-gutter-lg sm:p-gutter-xl flex flex-col gap-gutter-lg ${
           !step3Unlocked ? 'opacity-90' : ''
         }`}
       >

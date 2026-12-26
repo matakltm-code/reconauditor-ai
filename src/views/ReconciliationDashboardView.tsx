@@ -303,6 +303,18 @@ export function ReconciliationDashboardView({
               Exceptions: {comparison.exceptionCountDelta > 0 ? '+' : ''}
               {comparison.exceptionCountDelta}
             </span>
+            <span
+              className={
+                comparison.openExceptionDelta < 0
+                  ? 'text-status-success'
+                  : comparison.openExceptionDelta > 0
+                  ? 'text-status-danger'
+                  : 'text-light-on-surface-variant'
+              }
+            >
+              Open Δ: {comparison.openExceptionDelta > 0 ? '+' : ''}
+              {comparison.openExceptionDelta}
+            </span>
             <span className="text-light-on-surface-variant">
               Variance Δ: {comparison.unmatchedDeltaDiff > 0 ? '+' : ''}
               {formatMoney(comparison.unmatchedDeltaDiff, batchCurrency)}

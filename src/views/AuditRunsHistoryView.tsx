@@ -112,6 +112,18 @@ export function AuditRunsHistoryView({
       b.exceptions.some((e) => e.status === 'open')
     ).length;
 
+    const hoursReclaimed = batches.reduce(
+      (acc, b) => acc + (b.insights?.estimatedHoursSaved ?? 0),
+      0
+    );
+    const totalExceptions = batches.reduce(
+      (acc, b) => acc + b.exceptions.length,
+      0
+    );
+    const exceptionRatePct =
+      totalRows > 0 ? (totalExceptions / totalRows) * 100 : 0;
+    const hasSampleData = batches.some((b) => b.isSample);
+
     const ordered = sortBatchesNewestFirst(batches);
     const latestDelta =
       ordered.length >= 2
@@ -125,6 +137,9 @@ export function AuditRunsHistoryView({
       openExceptions,
       totalVariance,
       batchesWithOpen,
+      hoursReclaimed,
+      exceptionRatePct,
+      hasSampleData,
       latestDelta,
     };
   }, [batches]);
@@ -425,7 +440,7 @@ export function AuditRunsHistoryView({
                   onClick={onStartNewAudit}
                   className="w-full sm:w-auto"
                 >
-                  Start Your First 3-Way Audit
+                  Start New Audit
                 </Button>
                 <Button
                   variant="secondary"
@@ -442,6 +457,52 @@ export function AuditRunsHistoryView({
         </Card>
       ) : (
         <>
+          {/* Concise Executive ROI Callout */}
+          <section
+            aria-label="Executive audit impact summary"
+            className="bg-light-primary-container/45 border border-light-primary/20 rounded-lg px-gutter-lg py-gutter-md flex flex-col sm:flex-row sm:items-center sm:justify-between gap-gutter-sm"
+          >
+            <div className="flex items-center gap-gutter-xs min-w-0">
+              <span
+                className="material-symbols-outlined text-[18px] text-light-primary shrink-0"
+                aria-hidden="true"
+              >
+                trending_up
+              </span>
+              <span className="font-label text-label-md text-light-on-primary-container truncate">
+                Executive Impact
+              </span>
+              {kpis.hasSampleData && (
+                <StatusPill tone="info">Demo Showcase</StatusPill>
+              )}
+            </div>
+            <div className="grid grid-cols-3 sm:flex sm:flex-wrap sm:items-center gap-gutter-sm sm:gap-gutter-lg text-[12px] sm:text-body-sm tabular-nums">
+              <div className="flex flex-col sm:flex-row sm:items-baseline sm:gap-1 min-w-0">
+                <span className="font-label text-[10.5px] sm:text-[12px] text-light-on-surface-variant truncate">
+                  Hours Reclaimed
+                </span>
+                <span className="font-title text-[14px] sm:text-title-md text-status-success">
+                  {kpis.hoursReclaimed.toFixed(1)}h
+                </span>
+              </div>
+              <div className="flex flex-col sm:flex-row sm:items-baseline sm:gap-1 min-w-0">
+                <span className="font-label text-[10.5px] sm:text-[12px] text-light-on-surface-variant truncate">
+                  Exception Rate
+                </span>
+                <span className="font-title text-[14px] sm:text-title-md text-light-on-surface">
+                  {kpis.exceptionRatePct.toFixed(2)}%
+                </span>
+              </div>
+              <div className="flex flex-col sm:flex-row sm:items-baseline sm:gap-1 min-w-0">
+                <span className="font-label text-[10.5px] sm:text-[12px] text-light-on-surface-variant truncate">
+                  Variance Caught
+                </span>
+                <span className="font-title text-[14px] sm:text-title-md text-light-primary truncate">
+                  {formatMoney(kpis.totalVariance, currency)}
+                </span>
+              </div>
+            </div>
+          </section>
 
       {/* Search Bar & Filter Icon Dropdown */}
       <section
