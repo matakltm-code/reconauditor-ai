@@ -197,6 +197,15 @@
   display: none;
 }
 
+@media (max-width: 1023px) {
+  html {
+    scroll-padding-bottom: calc(6rem + env(safe-area-inset-bottom));
+  }
+  .mb-safe {
+    padding-bottom: max(7rem, calc(7rem + env(safe-area-inset-bottom)));
+  }
+}
+
 @media print {
   header,
   footer,

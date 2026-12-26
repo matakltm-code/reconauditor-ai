@@ -119,6 +119,11 @@ export function ReconciliationDashboardView({
   const openExceptionsCount = activeBatch.exceptions.filter(
     (e) => e.status === 'open'
   ).length;
+  const ledgerFlaggedCount = Math.max(
+    0,
+    activeBatch.ledgerRows - activeBatch.matchedCount
+  );
+  const extraAnomalyCount = Math.max(0, counts.all - ledgerFlaggedCount);
 
   const handleExportCsv = () => {
     downloadCsv(
@@ -186,7 +191,7 @@ export function ReconciliationDashboardView({
   const dashRemaining = Math.max(0, 100 - dashFilled);
 
   return (
-    <main className="flex-1 max-w-7xl w-full mx-auto px-gutter-lg sm:px-gutter-xl pt-section pb-28 lg:pb-10 flex flex-col gap-gutter-xl">
+    <main className="flex-1 max-w-7xl w-full mx-auto px-gutter-lg sm:px-gutter-xl pt-section pb-28 sm:pb-28 lg:pb-10 mb-safe flex flex-col gap-gutter-xl">
       {/* Active Batch Header */}
       <PageHeader
         title="Reconciliation Dashboard & Audit Results"
@@ -319,10 +324,23 @@ export function ReconciliationDashboardView({
               Open Δ: {comparison.openExceptionDelta > 0 ? '+' : ''}
               {comparison.openExceptionDelta}
             </span>
-            <span className="text-light-on-surface-variant">
-              Variance Δ: {comparison.unmatchedDeltaDiff > 0 ? '+' : ''}
-              {formatMoney(comparison.unmatchedDeltaDiff, batchCurrency)}
-            </span>
+            {comparison.currencyDeltas.length > 0 ? (
+              comparison.currencyDeltas.map((cd) => (
+                <span key={cd.currency} className="text-light-on-surface-variant">
+                  {comparison.currencyDeltas.length > 1
+                    ? `${cd.currency} Variance Δ: `
+                    : 'Variance Δ: '}
+                  {formatMoney(cd.unmatchedDeltaDiff, cd.currency, {
+                    signed: true,
+                    showCode: true,
+                  })}
+                </span>
+              ))
+            ) : (
+              <span className="text-light-on-surface-variant">
+                Currency changed ({comparison.priorCurrency} → {comparison.currency})
+              </span>
+            )}
           </div>
         </section>
       )}
@@ -352,7 +370,8 @@ export function ReconciliationDashboardView({
             {activeBatch.matchRatePct.toFixed(1)}%
           </p>
           <span className="font-body text-body-sm text-light-on-surface-variant tabular-nums">
-            {formatMoney(activeBatch.matchedVolume, batchCurrency)} matched 3-way
+            {activeBatch.matchedCount.toLocaleString()} / {activeBatch.ledgerRows.toLocaleString()} rows ·{' '}
+            {formatMoney(activeBatch.matchedVolume, batchCurrency, { showCode: hasMultiCurrency })}
           </span>
         </article>
 
@@ -364,7 +383,9 @@ export function ReconciliationDashboardView({
             {formatMoney(activeBatch.unmatchedDelta, batchCurrency)}
           </p>
           <span className="font-body text-body-sm text-light-on-surface-variant tabular-nums">
-            {counts.all} flagged {counts.all === 1 ? 'row' : 'rows'}
+            {extraAnomalyCount > 0
+              ? `${ledgerFlaggedCount.toLocaleString()} ledger · +${extraAnomalyCount} extra`
+              : `${counts.all} flagged ${counts.all === 1 ? 'row' : 'rows'}`}
           </span>
         </article>
 
@@ -477,7 +498,8 @@ export function ReconciliationDashboardView({
             </span>
             <span className="font-label text-label-md tabular-nums">
               Bank ({activeBatch.bankLabel}):{' '}
-              {activeBatch.bankBatches.toLocaleString()} batches
+              {activeBatch.bankBatches.toLocaleString()}{' '}
+              {activeBatch.bankBatches === 1 ? 'row' : 'rows'}
             </span>
           </div>
         </div>
@@ -594,7 +616,9 @@ export function ReconciliationDashboardView({
                                 : 'text-status-danger'
                             }`}
                           >
-                            {formatMoney(exc.delta, exc.currency ?? batchCurrency)}
+                            {formatMoney(exc.delta, exc.currency ?? batchCurrency, {
+                              showCode: true,
+                            })}
                           </span>
                         </td>
                         <td className="no-print px-gutter-lg py-gutter-md text-right whitespace-nowrap">
@@ -677,8 +701,11 @@ export function ReconciliationDashboardView({
               </span>
               <span className="font-body text-body-sm text-light-on-surface-variant tabular-nums">
                 {activeBatch.matchedCount.toLocaleString()} matched ·{' '}
-                {counts.all} exceptions ·{' '}
-                {activeBatch.bankBatches.toLocaleString()} bank batches
+                {extraAnomalyCount > 0
+                  ? `${ledgerFlaggedCount.toLocaleString()} flagged (+${extraAnomalyCount} extra)`
+                  : `${counts.all} ${counts.all === 1 ? 'exception' : 'exceptions'}`}{' '}
+                · {activeBatch.bankBatches.toLocaleString()} bank{' '}
+                {activeBatch.bankBatches === 1 ? 'row' : 'rows'}
               </span>
             </div>
           </div>

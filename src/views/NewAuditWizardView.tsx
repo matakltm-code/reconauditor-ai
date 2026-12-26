@@ -1139,7 +1139,7 @@ export function NewAuditWizardView({
                 <div className="flex flex-wrap items-center justify-between gap-gutter-xs text-[12px] font-body text-light-on-surface-variant tabular-nums">
                   <span>
                     {ds.rows.length.toLocaleString()}{' '}
-                    {cfg.source === 'bank' ? 'batches' : 'rows'} ·{' '}
+                    {ds.rows.length === 1 ? 'row' : 'rows'} ·{' '}
                     {formatFileSize(ds.sizeBytes)}
                     {formatTag ? ` · ${formatTag}` : ''}
                     {ds.meta?.activeSheet ? ` · ${ds.meta.activeSheet}` : ''}
@@ -1263,7 +1263,7 @@ export function NewAuditWizardView({
                 <span className="font-body text-body-sm text-light-on-surface-variant tabular-nums">
                   {ds
                     ? `${ds.rows.length.toLocaleString()} ${
-                        cfg.source === 'bank' ? 'batch deposits' : 'rows'
+                        ds.rows.length === 1 ? 'row' : 'rows'
                       } · ${formatFileSize(ds.sizeBytes)}${
                         formatTag ? ` · ${formatTag}` : ''
                       }${
@@ -2126,7 +2126,7 @@ export function NewAuditWizardView({
         <footer className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-gutter-md pt-gutter-lg border-t border-light-outline-variant">
           <span className="font-body text-body-sm text-light-on-surface-variant tabular-nums">
             {step3Unlocked
-              ? `Ready to audit ${datasets.ledger!.rows.length.toLocaleString()} ledger rows against ${datasets.processor!.rows.length.toLocaleString()} processor rows & ${datasets.bank!.rows.length.toLocaleString()} bank batches.`
+              ? `Ready to audit ${datasets.ledger!.rows.length.toLocaleString()} ledger rows against ${datasets.processor!.rows.length.toLocaleString()} processor rows & ${datasets.bank!.rows.length.toLocaleString()} bank rows.`
               : missingStep3Hint}
           </span>
           <Button

@@ -1,12 +1,46 @@
 import type { AuditBatch, AuditException, CurrencyCode, MatchRules } from '../types';
 
+export interface CurrencyComparisonDelta {
+  currency: CurrencyCode;
+  unmatchedDeltaDiff: number;
+  feeVarianceDiff: number;
+}
+
 export interface BatchComparison {
   priorBatch: AuditBatch;
+  currency: CurrencyCode;
+  priorCurrency: CurrencyCode;
+  sameCurrency: boolean;
+  currencyDeltas: CurrencyComparisonDelta[];
   matchRateDeltaPct: number;
   exceptionCountDelta: number;
   openExceptionDelta: number;
   unmatchedDeltaDiff: number;
   feeVarianceDiff: number;
+}
+
+function getBatchCurrencyTotals(
+  batch: AuditBatch
+): Map<CurrencyCode, { unmatchedDelta: number; feeVariance: number }> {
+  const map = new Map<
+    CurrencyCode,
+    { unmatchedDelta: number; feeVariance: number }
+  >();
+  if (batch.currencyBreakdowns && batch.currencyBreakdowns.length > 0) {
+    for (const cb of batch.currencyBreakdowns) {
+      map.set(cb.currency, {
+        unmatchedDelta: cb.unmatchedDelta,
+        feeVariance: cb.feeVariance,
+      });
+    }
+    return map;
+  }
+  const ccy = batch.currency ?? 'USD';
+  map.set(ccy, {
+    unmatchedDelta: batch.unmatchedDelta,
+    feeVariance: batch.feeVariance,
+  });
+  return map;
 }
 
 /**
@@ -46,13 +80,40 @@ export function compareWithPriorBatch(
   const openNow = batch.exceptions.filter((e) => e.status === 'open').length;
   const openPrior = prior.exceptions.filter((e) => e.status === 'open').length;
 
+  const batchCcy: CurrencyCode = batch.currency ?? 'USD';
+  const priorCcy: CurrencyCode = prior.currency ?? 'USD';
+  const nowMap = getBatchCurrencyTotals(batch);
+  const priorMap = getBatchCurrencyTotals(prior);
+
+  const currencyDeltas: CurrencyComparisonDelta[] = [];
+  for (const [ccy, nowVals] of nowMap.entries()) {
+    const priorVals = priorMap.get(ccy);
+    if (!priorVals) continue;
+    currencyDeltas.push({
+      currency: ccy,
+      unmatchedDeltaDiff: Number(
+        (nowVals.unmatchedDelta - priorVals.unmatchedDelta).toFixed(2)
+      ),
+      feeVarianceDiff: Number(
+        (nowVals.feeVariance - priorVals.feeVariance).toFixed(2)
+      ),
+    });
+  }
+
+  const primaryDelta =
+    currencyDeltas.find((d) => d.currency === batchCcy) ?? currencyDeltas[0];
+
   return {
     priorBatch: prior,
+    currency: batchCcy,
+    priorCurrency: priorCcy,
+    sameCurrency: batchCcy === priorCcy && currencyDeltas.length > 0,
+    currencyDeltas,
     matchRateDeltaPct: Number((batch.matchRatePct - prior.matchRatePct).toFixed(1)),
     exceptionCountDelta: batch.exceptions.length - prior.exceptions.length,
     openExceptionDelta: openNow - openPrior,
-    unmatchedDeltaDiff: Number((batch.unmatchedDelta - prior.unmatchedDelta).toFixed(2)),
-    feeVarianceDiff: Number((batch.feeVariance - prior.feeVariance).toFixed(2)),
+    unmatchedDeltaDiff: primaryDelta ? primaryDelta.unmatchedDeltaDiff : 0,
+    feeVarianceDiff: primaryDelta ? primaryDelta.feeVarianceDiff : 0,
   };
 }
 

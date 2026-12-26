@@ -13,6 +13,12 @@ describe('formatters', () => {
     assert.equal(formatMoney(12.5, 'USD', { signed: true }), '+$12.50');
     assert.equal(formatMoney(100, 'ETB'), 'Br 100.00');
     assert.equal(formatMoney(100, 'EUR'), '€100,00');
+    assert.equal(formatMoney(-15, 'USD', { showCode: true }), '-$15.00 USD');
+    assert.equal(formatMoney(-150, 'ETB', { showCode: true }), '-Br 150.00 ETB');
+    assert.equal(
+      formatMoney(15, 'EUR', { signed: true, showCode: true }),
+      '+€15,00 EUR'
+    );
   });
 
   it('masks API keys without exposing secrets', () => {

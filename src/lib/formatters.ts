@@ -9,7 +9,7 @@ const CURRENCY_CONFIG: Record<CurrencyCode, { symbol: string; locale: string }> 
 export function formatMoney(
   value: number,
   currency: CurrencyCode = 'USD',
-  options?: { signed?: boolean }
+  options?: { signed?: boolean; showCode?: boolean }
 ): string {
   const cfg = CURRENCY_CONFIG[currency] ?? CURRENCY_CONFIG.USD;
   const abs = Math.abs(value);
@@ -18,7 +18,8 @@ export function formatMoney(
     maximumFractionDigits: 2,
   });
   const sign = value < 0 ? '-' : options?.signed && value > 0 ? '+' : '';
-  return `${sign}${cfg.symbol}${formatted}`;
+  const suffix = options?.showCode ? ` ${currency}` : '';
+  return `${sign}${cfg.symbol}${formatted}${suffix}`;
 }
 
 export function formatCurrencySymbol(currency: CurrencyCode): string {

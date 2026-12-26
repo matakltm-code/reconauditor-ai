@@ -218,4 +218,93 @@ describe('batchHistory helpers', () => {
     assert.equal(rerun.matchRatePct, 98.0);
     assert.equal(parent.exceptions.length, 3);
   });
+
+  it('scopes Variance Δ to matching currencies instead of mixing USD and ETB', () => {
+    const usdRun = makeBatch({
+      id: 'Q4-USD',
+      isoDate: '2026-12-10',
+      currency: 'USD',
+      unmatchedDelta: 300,
+    });
+    const etbRun = makeBatch({
+      id: 'Q4-ETB',
+      isoDate: '2026-12-17',
+      currency: 'ETB',
+      unmatchedDelta: 5000,
+    });
+
+    const crossCmp = compareWithPriorBatch([usdRun, etbRun], etbRun);
+    assert.ok(crossCmp);
+    assert.equal(crossCmp.sameCurrency, false);
+    assert.equal(crossCmp.currencyDeltas.length, 0);
+    assert.equal(crossCmp.unmatchedDeltaDiff, 0);
+
+    const multiPrev = makeBatch({
+      id: 'Q4-MC-1',
+      isoDate: '2026-12-10',
+      currency: 'USD',
+      currencyBreakdowns: [
+        {
+          currency: 'USD',
+          ledgerRows: 5,
+          matchedCount: 4,
+          totalProcessed: 500,
+          matchedVolume: 400,
+          matchRatePct: 80,
+          unmatchedDelta: 100,
+          feeVariance: 5,
+          exceptionCount: 1,
+        },
+        {
+          currency: 'ETB',
+          ledgerRows: 5,
+          matchedCount: 3,
+          totalProcessed: 5000,
+          matchedVolume: 3000,
+          matchRatePct: 60,
+          unmatchedDelta: 2000,
+          feeVariance: 0,
+          exceptionCount: 2,
+        },
+      ],
+    });
+    const multiCurr = makeBatch({
+      id: 'Q4-MC-2',
+      isoDate: '2026-12-17',
+      currency: 'USD',
+      currencyBreakdowns: [
+        {
+          currency: 'USD',
+          ledgerRows: 5,
+          matchedCount: 5,
+          totalProcessed: 500,
+          matchedVolume: 500,
+          matchRatePct: 100,
+          unmatchedDelta: 0,
+          feeVariance: 0,
+          exceptionCount: 0,
+        },
+        {
+          currency: 'ETB',
+          ledgerRows: 5,
+          matchedCount: 4,
+          totalProcessed: 5000,
+          matchedVolume: 4000,
+          matchRatePct: 80,
+          unmatchedDelta: 1000,
+          feeVariance: 0,
+          exceptionCount: 1,
+        },
+      ],
+    });
+
+    const mcCmp = compareWithPriorBatch([multiPrev, multiCurr], multiCurr);
+    assert.ok(mcCmp);
+    assert.equal(mcCmp.sameCurrency, true);
+    assert.equal(mcCmp.currencyDeltas.length, 2);
+    assert.deepEqual(mcCmp.currencyDeltas, [
+      { currency: 'USD', unmatchedDeltaDiff: -100, feeVarianceDiff: -5 },
+      { currency: 'ETB', unmatchedDeltaDiff: -1000, feeVarianceDiff: 0 },
+    ]);
+  });
 });

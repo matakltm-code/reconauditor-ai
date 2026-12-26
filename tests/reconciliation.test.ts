@@ -464,6 +464,9 @@ describe('multi-channel 3-way matching fixes', () => {
       noProcExc.aiNote.includes('matched in bank') && noProcExc.aiNote.includes('291.30'),
       'AI note should cite real bank deposit instead of claiming it is missing'
     );
+    // Fee mismatch rows must NOT be double-counted in matchedCount
+    assert.equal(batch.matchedCount, 0);
+    assert.equal(batch.matchedCount + batch.exceptions.length, batch.ledgerRows);
   });
 });
 

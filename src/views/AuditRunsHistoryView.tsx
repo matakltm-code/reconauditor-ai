@@ -104,10 +104,6 @@ export function AuditRunsHistoryView({
       (acc, b) => acc + b.exceptions.filter((e) => e.status === 'open').length,
       0
     );
-    const totalVariance = batches.reduce(
-      (acc, b) => acc + b.unmatchedDelta + b.feeVariance,
-      0
-    );
     const batchesWithOpen = batches.filter((b) =>
       b.exceptions.some((e) => e.status === 'open')
     ).length;
@@ -130,19 +126,40 @@ export function AuditRunsHistoryView({
         ? Number((ordered[0].matchRatePct - ordered[1].matchRatePct).toFixed(1))
         : null;
 
+    const varianceByCurrency = new Map<CurrencyCode, number>();
+    const addVariance = (ccy: CurrencyCode, amt: number) => {
+      if (amt <= 0) return;
+      varianceByCurrency.set(ccy, (varianceByCurrency.get(ccy) ?? 0) + amt);
+    };
+    for (const b of batches) {
+      if (b.currencyBreakdowns && b.currencyBreakdowns.length > 0) {
+        for (const cb of b.currencyBreakdowns) {
+          addVariance(cb.currency, cb.unmatchedDelta + cb.feeVariance);
+        }
+      } else {
+        addVariance(b.currency ?? currency, b.unmatchedDelta + b.feeVariance);
+      }
+    }
+    const varianceTotals = Array.from(varianceByCurrency.entries()).map(
+      ([ccy, amount]) => ({ currency: ccy, amount })
+    );
+    const totalVariance =
+      varianceByCurrency.get(currency) ?? varianceTotals[0]?.amount ?? 0;
+
     return {
       completedCount,
       totalRows,
       avgMatch,
       openExceptions,
       totalVariance,
+      varianceTotals,
       batchesWithOpen,
       hoursReclaimed,
       exceptionRatePct,
       hasSampleData,
       latestDelta,
     };
-  }, [batches]);
+  }, [batches, currency]);
 
   const filteredBatches = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -215,7 +232,18 @@ export function AuditRunsHistoryView({
           1
         )}% latest vs prior run`;
 
-  const anomaliesDetail = `${formatMoney(kpis.totalVariance, currency)} total variance${
+  const varianceText =
+    kpis.varianceTotals.length > 1
+      ? kpis.varianceTotals
+          .map((v) => formatMoney(v.amount, v.currency, { showCode: true }))
+          .join(' · ')
+      : kpis.varianceTotals.length === 1
+      ? formatMoney(kpis.varianceTotals[0].amount, kpis.varianceTotals[0].currency, {
+          showCode: true,
+        })
+      : formatMoney(0, currency, { showCode: true });
+
+  const anomaliesDetail = `${varianceText} total variance${
     kpis.batchesWithOpen > 0
       ? ` across ${kpis.batchesWithOpen} ${
           kpis.batchesWithOpen === 1 ? 'batch' : 'batches'

@@ -560,7 +560,8 @@ export function ExceptionsQueueView({
                               exc.delta,
                               exc.currency ??
                                 batches.find((b) => b.id === exc.batchId)?.currency ??
-                                currency
+                                currency,
+                              { showCode: true }
                             )}
                           </span>
                         </td>
@@ -581,7 +582,10 @@ export function ExceptionsQueueView({
                 {selectedIndex + 1} of {filteredList.length} · {counts.all_open} open
               </span>
               <span className="font-mono text-mono-sm text-light-on-surface tabular-nums truncate">
-                Net Variance: {formatMoney(selectedException.delta, inspectorCurrency)}
+                Net Variance:{' '}
+                {formatMoney(selectedException.delta, inspectorCurrency, {
+                  showCode: true,
+                })}
               </span>
             </div>
             <div className="flex items-center gap-1 shrink-0">
@@ -665,7 +669,9 @@ export function ExceptionsQueueView({
                         : 'text-light-on-surface'
                     }`}
                   >
-                    {formatMoney(selectedException.delta, inspectorCurrency)}
+                    {formatMoney(selectedException.delta, inspectorCurrency, {
+                      showCode: true,
+                    })}
                   </span>
                 </div>
               </header>
@@ -706,7 +712,9 @@ export function ExceptionsQueueView({
                         className={`font-title text-title-lg tabular-nums ${cls.amount}`}
                       >
                         {leg.amount !== null
-                          ? formatMoney(leg.amount, inspectorCurrency)
+                          ? formatMoney(leg.amount, inspectorCurrency, {
+                              showCode: true,
+                            })
                           : '—'}
                         {label.startsWith('2.') && leg.present ? ' net' : ''}
                       </span>
@@ -861,7 +869,9 @@ export function ExceptionsQueueView({
                   Net Variance
                 </span>
                 <span className="font-mono text-mono-sm font-semibold tabular-nums text-light-on-surface">
-                  {formatMoney(pendingAction.delta, pendingAction.currency)}
+                  {formatMoney(pendingAction.delta, pendingAction.currency, {
+                    showCode: true,
+                  })}
                 </span>
               </div>
               {pendingAction.note.trim() && (

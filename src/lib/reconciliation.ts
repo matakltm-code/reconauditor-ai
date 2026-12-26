@@ -1148,8 +1148,6 @@ export function runThreeWayReconciliation(
       feePctVariance > rules.feeVariancePct
     ) {
       acc.feeVariance = round2(acc.feeVariance + Math.abs(feeDiff));
-      acc.matchedCount++;
-      acc.matchedVolume = round2(acc.matchedVolume + lRow.grossAmount);
       acc.exceptionCount++;
       exceptions.push({
         id: `exc-${batchId}-${exceptions.length + 1}`,
