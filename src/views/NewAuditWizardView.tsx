@@ -335,7 +335,7 @@ export function NewAuditWizardView({
     setActiveStep(2);
     onLogEvent(
       'SAMPLE_DATASET_LOADED',
-      'Loaded 3 sample CSV sources (16 ledger, 15 processor, 4 bank batches).',
+      'Loaded 3 sample CSV sources (16 ledger, 15 processor, 4 bank rows).',
       'info'
     );
     onNotify('success', 'Sample dataset ready for schema review and audit.');

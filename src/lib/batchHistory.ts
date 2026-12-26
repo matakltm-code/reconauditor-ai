@@ -19,6 +19,187 @@ export interface BatchComparison {
   feeVarianceDiff: number;
 }
 
+function round2(n: number): number {
+  return Math.round((n + Number.EPSILON) * 100) / 100;
+}
+
+function isResolvedStatus(status: AuditException['status']): boolean {
+  return status === 'matched' || status === 'fee_written_off';
+}
+
+function computeExceptionVarianceByCurrency(
+  exceptions: AuditException[],
+  fallbackCurrency: CurrencyCode,
+  onlyActive: boolean
+): Map<CurrencyCode, { unmatchedDelta: number; feeVariance: number }> {
+  const map = new Map<
+    CurrencyCode,
+    { unmatchedDelta: number; feeVariance: number }
+  >();
+  for (const exc of exceptions) {
+    if (onlyActive && isResolvedStatus(exc.status)) continue;
+    const ccy = exc.currency ?? fallbackCurrency;
+    const entry = map.get(ccy) ?? { unmatchedDelta: 0, feeVariance: 0 };
+    const absDelta = Math.abs(exc.delta);
+    if (exc.category === 'fee_mismatch') {
+      entry.feeVariance = round2(entry.feeVariance + absDelta);
+    } else if (exc.category !== 'pending_bank_batch') {
+      entry.unmatchedDelta = round2(entry.unmatchedDelta + absDelta);
+    }
+    map.set(ccy, entry);
+  }
+  return map;
+}
+
+/**
+ * Recomputes resolution-synced counts, net remaining variance (per currency),
+ * batch status, and effectiveMatchRatePct WITHOUT mutating the deterministic
+ * initial matchedCount or matchRatePct.
+ */
+export function recomputeBatchResolutionMetrics(
+  batch: AuditBatch,
+  previousBatch?: AuditBatch
+): AuditBatch {
+  const primaryCurrency: CurrencyCode = batch.currency ?? 'USD';
+  const exceptions = batch.exceptions;
+
+  const openExceptionsCount = exceptions.filter((e) => e.status === 'open').length;
+  const resolvedExceptionsCount = exceptions.filter((e) =>
+    isResolvedStatus(e.status)
+  ).length;
+
+  const ledgerExceptionsCount =
+    batch.ledgerExceptionsCount ??
+    exceptions.filter((e) => !e.isStandaloneAnomaly).length;
+  const standaloneAnomaliesCount =
+    batch.standaloneAnomaliesCount ??
+    exceptions.filter((e) => e.isStandaloneAnomaly === true).length;
+
+  const manuallyResolvedLedgerCount = exceptions.filter(
+    (e) => !e.isStandaloneAnomaly && isResolvedStatus(e.status)
+  ).length;
+  const effectiveMatchedCount = Math.min(
+    batch.ledgerRows,
+    batch.matchedCount + manuallyResolvedLedgerCount
+  );
+  const effectiveMatchRatePct =
+    batch.ledgerRows > 0
+      ? round2(Math.min(100, (effectiveMatchedCount / batch.ledgerRows) * 100))
+      : batch.matchRatePct;
+
+  const activeByCcy = computeExceptionVarianceByCurrency(
+    exceptions,
+    primaryCurrency,
+    true
+  );
+
+  let nextUnmatchedDelta = batch.unmatchedDelta;
+  let nextFeeVariance = batch.feeVariance;
+  let nextBreakdowns = batch.currencyBreakdowns;
+
+  if (batch.isSample && previousBatch) {
+    // Sample batches hold illustrative macro variance greater than their preview rows,
+    // so apply only the incremental delta change from the toggled exception(s).
+    const prevActiveByCcy = computeExceptionVarianceByCurrency(
+      previousBatch.exceptions,
+      primaryCurrency,
+      true
+    );
+    const prevPrimary = prevActiveByCcy.get(primaryCurrency) ?? {
+      unmatchedDelta: 0,
+      feeVariance: 0,
+    };
+    const nextPrimary = activeByCcy.get(primaryCurrency) ?? {
+      unmatchedDelta: 0,
+      feeVariance: 0,
+    };
+    nextUnmatchedDelta = round2(
+      Math.max(
+        0,
+        previousBatch.unmatchedDelta +
+          (nextPrimary.unmatchedDelta - prevPrimary.unmatchedDelta)
+      )
+    );
+    nextFeeVariance = round2(
+      Math.max(
+        0,
+        previousBatch.feeVariance +
+          (nextPrimary.feeVariance - prevPrimary.feeVariance)
+      )
+    );
+    if (previousBatch.currencyBreakdowns && previousBatch.currencyBreakdowns.length > 0) {
+      nextBreakdowns = previousBatch.currencyBreakdowns.map((cb) => {
+        const p = prevActiveByCcy.get(cb.currency) ?? {
+          unmatchedDelta: 0,
+          feeVariance: 0,
+        };
+        const n = activeByCcy.get(cb.currency) ?? {
+          unmatchedDelta: 0,
+          feeVariance: 0,
+        };
+        return {
+          ...cb,
+          unmatchedDelta: round2(
+            Math.max(0, cb.unmatchedDelta + (n.unmatchedDelta - p.unmatchedDelta))
+          ),
+          feeVariance: round2(
+            Math.max(0, cb.feeVariance + (n.feeVariance - p.feeVariance))
+          ),
+        };
+      });
+    }
+  } else {
+    // Deterministic runs derive exact, drift-free remaining variance directly from active exceptions.
+    const primaryActive = activeByCcy.get(primaryCurrency) ?? {
+      unmatchedDelta: 0,
+      feeVariance: 0,
+    };
+    nextUnmatchedDelta = primaryActive.unmatchedDelta;
+    nextFeeVariance = primaryActive.feeVariance;
+
+    if (batch.currencyBreakdowns && batch.currencyBreakdowns.length > 0) {
+      nextBreakdowns = batch.currencyBreakdowns.map((cb) => {
+        const active = activeByCcy.get(cb.currency) ?? {
+          unmatchedDelta: 0,
+          feeVariance: 0,
+        };
+        return {
+          ...cb,
+          unmatchedDelta: active.unmatchedDelta,
+          feeVariance: active.feeVariance,
+        };
+      });
+    }
+  }
+
+  const nextStatus =
+    openExceptionsCount === 0 && !exceptions.some((e) => e.status === 'flagged')
+      ? 'completed'
+      : exceptions.some(
+          (e) =>
+            e.status === 'flagged' ||
+            (e.status === 'open' &&
+              (e.category === 'unmatched_deposit' ||
+                e.category === 'duplicate' ||
+                e.category === 'fee_mismatch'))
+        )
+      ? 'review'
+      : 'progress';
+
+  return {
+    ...batch,
+    status: nextStatus,
+    unmatchedDelta: nextUnmatchedDelta,
+    feeVariance: nextFeeVariance,
+    currencyBreakdowns: nextBreakdowns,
+    ledgerExceptionsCount,
+    standaloneAnomaliesCount,
+    openExceptionsCount,
+    resolvedExceptionsCount,
+    effectiveMatchRatePct,
+  };
+}
+
 function getBatchCurrencyTotals(
   batch: AuditBatch
 ): Map<CurrencyCode, { unmatchedDelta: number; feeVariance: number }> {
@@ -168,6 +349,7 @@ export function duplicateAuditBatch(
     currency: source.currency ?? fallbackCurrency,
     parentBatchId: source.id,
     exceptions: clonedExceptions,
+    currencyBreakdowns: source.currencyBreakdowns?.map((cb) => ({ ...cb })),
     rules: { ...source.rules },
     insights: { ...source.insights },
   };
@@ -243,21 +425,84 @@ export function rerunBatchWithTolerances(
     0,
     source.exceptions.length - remainingExceptions.length
   );
+  const resolvedLedgerDeltaCount = Math.max(
+    0,
+    source.exceptions.filter((e) => !e.isStandaloneAnomaly).length -
+      remainingExceptions.filter((e) => !e.isStandaloneAnomaly).length
+  );
+  const nextLedgerExceptionsCount = remainingExceptions.filter(
+    (e) => !e.isStandaloneAnomaly
+  ).length;
+  const nextStandaloneAnomaliesCount = remainingExceptions.filter(
+    (e) => e.isStandaloneAnomaly === true
+  ).length;
   const nextMatchedCount = Math.min(
     source.ledgerRows,
-    source.matchedCount + resolvedDeltaCount
+    source.matchedCount + resolvedLedgerDeltaCount
   );
   const nextMatchRate =
     source.ledgerRows > 0
       ? Number(((nextMatchedCount / source.ledgerRows) * 100).toFixed(1))
       : source.matchRatePct;
 
-  const nextUnmatchedDelta = Number(
+  const nextCurrency: CurrencyCode = overrides.currency ?? source.currency ?? 'USD';
+  const remainingByCcy = computeExceptionVarianceByCurrency(
+    remainingExceptions,
+    nextCurrency,
+    true
+  );
+
+  let nextUnmatchedDelta = Number(
     Math.max(0, source.unmatchedDelta - autoClearedUnmatched).toFixed(2)
   );
-  const nextFeeVariance = Number(
+  let nextFeeVariance = Number(
     Math.max(0, source.feeVariance - autoClearedFee).toFixed(2)
   );
+  let nextBreakdowns = source.currencyBreakdowns?.map((cb) => ({ ...cb }));
+
+  if (!source.isSample) {
+    const primaryRemaining = remainingByCcy.get(nextCurrency) ?? {
+      unmatchedDelta: 0,
+      feeVariance: 0,
+    };
+    nextUnmatchedDelta = primaryRemaining.unmatchedDelta;
+    nextFeeVariance = primaryRemaining.feeVariance;
+    if (nextBreakdowns && nextBreakdowns.length > 0) {
+      nextBreakdowns = nextBreakdowns.map((cb) => {
+        const ccyExc = remainingExceptions.filter(
+          (e) => (e.currency ?? nextCurrency) === cb.currency
+        );
+        const rem = remainingByCcy.get(cb.currency) ?? {
+          unmatchedDelta: 0,
+          feeVariance: 0,
+        };
+        const ccyLedgerExc = ccyExc.filter((e) => !e.isStandaloneAnomaly).length;
+        const ccyStandalone = ccyExc.filter((e) => e.isStandaloneAnomaly === true).length;
+        const clearedForCcy = Math.max(
+          0,
+          (cb.ledgerExceptionsCount ??
+            source.exceptions.filter(
+              (e) => (e.currency ?? nextCurrency) === cb.currency && !e.isStandaloneAnomaly
+            ).length) - ccyLedgerExc
+        );
+        const cbMatched = Math.min(cb.ledgerRows, cb.matchedCount + clearedForCcy);
+        return {
+          ...cb,
+          matchedCount: cbMatched,
+          matchRatePct:
+            cb.ledgerRows > 0
+              ? round2(Math.min(100, (cbMatched / cb.ledgerRows) * 100))
+              : cb.matchRatePct,
+          unmatchedDelta: rem.unmatchedDelta,
+          feeVariance: rem.feeVariance,
+          exceptionCount: ccyExc.length,
+          ledgerExceptionsCount: ccyLedgerExc,
+          standaloneAnomaliesCount: ccyStandalone,
+        };
+      });
+    }
+  }
+
   const nextStatus =
     remainingExceptions.length === 0
       ? 'completed'
@@ -279,11 +524,17 @@ export function rerunBatchWithTolerances(
     isoDate: todayIso,
     createdAtIso: nowIso,
     status: nextStatus,
-    currency: overrides.currency ?? source.currency ?? 'USD',
+    currency: nextCurrency,
+    currencyBreakdowns: nextBreakdowns,
     parentBatchId: source.id,
     rules: { ...newRules },
     matchedCount: nextMatchedCount,
     matchRatePct: nextMatchRate,
+    effectiveMatchRatePct: nextMatchRate,
+    ledgerExceptionsCount: nextLedgerExceptionsCount,
+    standaloneAnomaliesCount: nextStandaloneAnomaliesCount,
+    openExceptionsCount: remainingExceptions.length,
+    resolvedExceptionsCount: 0,
     unmatchedDelta: nextUnmatchedDelta,
     feeVariance: nextFeeVariance,
     exceptions: remainingExceptions,
@@ -291,10 +542,10 @@ export function rerunBatchWithTolerances(
       ...source.insights,
       narrative:
         resolvedDeltaCount > 0
-          ? `Re-run from ${source.id} with updated tolerances auto-cleared ${resolvedDeltaCount} prior ${
+          ? `Re-run from ${source.id} with loosened tolerances auto-cleared ${resolvedDeltaCount} prior ${
               resolvedDeltaCount === 1 ? 'exception' : 'exceptions'
             } (${nextMatchRate.toFixed(1)}% match rate).`
-          : `Re-run from ${source.id} with updated tolerances preserved all ${remainingExceptions.length} open ${
+          : `Re-run from ${source.id} with adjusted tolerances preserved all ${remainingExceptions.length} open ${
               remainingExceptions.length === 1 ? 'exception' : 'exceptions'
             }.`,
     },

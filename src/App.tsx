@@ -24,6 +24,7 @@ import {
 } from './lib/storage';
 import {
   duplicateAuditBatch,
+  recomputeBatchResolutionMetrics,
   rerunBatchWithTolerances,
 } from './lib/batchHistory';
 import { createInitialBatches, createInitialLogs } from './lib/sampleData';
@@ -194,27 +195,13 @@ export default function App() {
             resolvedAtUtc: nowUtcTimestamp(),
           };
         });
-        const openCount = updatedExceptions.filter(
-          (e) => e.status === 'open'
-        ).length;
-        const nextStatus =
-          openCount === 0
-            ? 'completed'
-            : updatedExceptions.some(
-                (e) =>
-                  e.status === 'flagged' ||
-                  (e.status === 'open' &&
-                    (e.category === 'unmatched_deposit' ||
-                      e.category === 'duplicate' ||
-                      e.category === 'fee_mismatch'))
-              )
-            ? 'review'
-            : 'progress';
-        return {
-          ...batch,
-          status: nextStatus,
-          exceptions: updatedExceptions,
-        };
+        return recomputeBatchResolutionMetrics(
+          {
+            ...batch,
+            exceptions: updatedExceptions,
+          },
+          batch
+        );
       })
     );
 

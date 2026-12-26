@@ -683,6 +683,8 @@ export function runThreeWayReconciliation(
     unmatchedDelta: number;
     feeVariance: number;
     exceptionCount: number;
+    ledgerExceptionsCount: number;
+    standaloneAnomaliesCount: number;
   };
   const currencyMap = new Map<CurrencyCode, CurrencyAcc>();
   const getCurrencyAcc = (ccy: CurrencyCode): CurrencyAcc => {
@@ -697,6 +699,8 @@ export function runThreeWayReconciliation(
       unmatchedDelta: 0,
       feeVariance: 0,
       exceptionCount: 0,
+      ledgerExceptionsCount: 0,
+      standaloneAnomaliesCount: 0,
     };
     currencyMap.set(ccy, created);
     return created;
@@ -820,6 +824,7 @@ export function runThreeWayReconciliation(
       duplicateTotal = round2(duplicateTotal + lRow.grossAmount);
       acc.unmatchedDelta = round2(acc.unmatchedDelta + lRow.grossAmount);
       acc.exceptionCount++;
+      acc.ledgerExceptionsCount++;
       exceptions.push({
         id: `exc-${batchId}-${exceptions.length + 1}`,
         batchId,
@@ -886,6 +891,7 @@ export function runThreeWayReconciliation(
       duplicateTotal = round2(duplicateTotal + extraGross);
       acc.unmatchedDelta = round2(acc.unmatchedDelta + extraGross);
       acc.exceptionCount++;
+      acc.ledgerExceptionsCount++;
 
       exceptions.push({
         id: `exc-${batchId}-${exceptions.length + 1}`,
@@ -958,6 +964,7 @@ export function runThreeWayReconciliation(
     if (!pMatch) {
       acc.unmatchedDelta = round2(acc.unmatchedDelta + lRow.grossAmount);
       acc.exceptionCount++;
+      acc.ledgerExceptionsCount++;
       exceptions.push({
         id: `exc-${batchId}-${exceptions.length + 1}`,
         batchId,
@@ -1030,6 +1037,7 @@ export function runThreeWayReconciliation(
           : -netShortfall;
       acc.unmatchedDelta = round2(acc.unmatchedDelta + Math.abs(delta));
       acc.exceptionCount++;
+      acc.ledgerExceptionsCount++;
       exceptions.push({
         id: `exc-${batchId}-${exceptions.length + 1}`,
         batchId,
@@ -1086,6 +1094,7 @@ export function runThreeWayReconciliation(
     if (!bMatch) {
       acc.unmatchedDelta = round2(acc.unmatchedDelta + lRow.grossAmount);
       acc.exceptionCount++;
+      acc.ledgerExceptionsCount++;
       exceptions.push({
         id: `exc-${batchId}-${exceptions.length + 1}`,
         batchId,
@@ -1149,6 +1158,7 @@ export function runThreeWayReconciliation(
     ) {
       acc.feeVariance = round2(acc.feeVariance + Math.abs(feeDiff));
       acc.exceptionCount++;
+      acc.ledgerExceptionsCount++;
       exceptions.push({
         id: `exc-${batchId}-${exceptions.length + 1}`,
         batchId,
@@ -1204,6 +1214,7 @@ export function runThreeWayReconciliation(
       dateGap > rules.dateWindowDays
     ) {
       acc.exceptionCount++;
+      acc.ledgerExceptionsCount++;
       exceptions.push({
         id: `exc-${batchId}-${exceptions.length + 1}`,
         batchId,
@@ -1270,6 +1281,7 @@ export function runThreeWayReconciliation(
     duplicateTotal = round2(duplicateTotal + pRow.grossAmount);
     acc.unmatchedDelta = round2(acc.unmatchedDelta + pRow.grossAmount);
     acc.exceptionCount++;
+    acc.standaloneAnomaliesCount++;
     exceptions.push({
       id: `exc-${batchId}-${exceptions.length + 1}`,
       batchId,
@@ -1281,6 +1293,7 @@ export function runThreeWayReconciliation(
       delta: -round2(pRow.grossAmount),
       status: 'open',
       currency: pRow.currency,
+      isStandaloneAnomaly: true,
       aiNote: `Duplicate processor entry ${pRow.txnId} (${pRow.currency} ${pRow.grossAmount.toFixed(
         2
       )}) shares reference ${pRow.ledgerRef || baseKey} with an earlier processor charge.`,
@@ -1319,6 +1332,7 @@ export function runThreeWayReconciliation(
     ) {
       const acc = getCurrencyAcc(bRow.currency);
       acc.exceptionCount++;
+      acc.standaloneAnomaliesCount++;
       exceptions.push({
         id: `exc-${batchId}-${exceptions.length + 1}`,
         batchId,
@@ -1330,6 +1344,7 @@ export function runThreeWayReconciliation(
         delta: round2(bRow.netAmount),
         status: 'open',
         currency: bRow.currency,
+        isStandaloneAnomaly: true,
         aiNote: `Unlinked pending bank record ${bRow.batchId || bRow.txnId} (${bRow.currency} ${bRow.netAmount.toFixed(
           2
         )}) detected in statement${
@@ -1388,10 +1403,20 @@ export function runThreeWayReconciliation(
     unmatchedDelta: 0,
     feeVariance: 0,
     exceptionCount: 0,
+    ledgerExceptionsCount: 0,
+    standaloneAnomaliesCount: 0,
   };
 
   const totalMatchedCount = currencyBreakdowns.reduce(
     (s, c) => s + c.matchedCount,
+    0
+  );
+  const totalLedgerExceptionsCount = currencyBreakdowns.reduce(
+    (s, c) => s + (c.ledgerExceptionsCount ?? 0),
+    0
+  );
+  const totalStandaloneAnomaliesCount = currencyBreakdowns.reduce(
+    (s, c) => s + (c.standaloneAnomaliesCount ?? 0),
     0
   );
   const overallMatchRatePct =
@@ -1458,6 +1483,11 @@ export function runThreeWayReconciliation(
     matchedCount: totalMatchedCount,
     matchedVolume: primary.matchedVolume,
     matchRatePct: overallMatchRatePct,
+    effectiveMatchRatePct: overallMatchRatePct,
+    ledgerExceptionsCount: totalLedgerExceptionsCount,
+    standaloneAnomaliesCount: totalStandaloneAnomaliesCount,
+    openExceptionsCount: exceptions.length,
+    resolvedExceptionsCount: 0,
     unmatchedDelta: primary.unmatchedDelta,
     feeVariance: primary.feeVariance,
     rules,

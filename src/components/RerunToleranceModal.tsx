@@ -98,6 +98,20 @@ export function RerunToleranceModal({
     >
       {batch && (
         <>
+          <div className="p-gutter-sm rounded border border-light-outline-variant bg-status-info-container/60 text-on-status-info-container flex items-start gap-gutter-xs">
+            <span
+              className="material-symbols-outlined text-[16px] shrink-0 mt-0.5"
+              aria-hidden="true"
+            >
+              info
+            </span>
+            <p className="font-body text-[12px] leading-snug">
+              Tolerance re-runs re-evaluate surviving exceptions locally against{' '}
+              <strong>loosened</strong> rules (wider amount, fee, or date window).
+              Tightening tolerances to detect newly broken matches requires
+              re-uploading the original source files in a new audit.
+            </p>
+          </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
             <label className="flex flex-col gap-gutter-xs">
               <span className="font-label text-label-sm text-light-on-surface">

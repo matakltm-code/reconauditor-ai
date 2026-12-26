@@ -116,14 +116,42 @@ export function ReconciliationDashboardView({
     });
   }, [activeBatch.exceptions, filter]);
 
-  const openExceptionsCount = activeBatch.exceptions.filter(
-    (e) => e.status === 'open'
-  ).length;
-  const ledgerFlaggedCount = Math.max(
-    0,
-    activeBatch.ledgerRows - activeBatch.matchedCount
-  );
-  const extraAnomalyCount = Math.max(0, counts.all - ledgerFlaggedCount);
+  const openExceptionsCount =
+    activeBatch.openExceptionsCount ??
+    activeBatch.exceptions.filter((e) => e.status === 'open').length;
+  const resolvedExceptionsCount =
+    activeBatch.resolvedExceptionsCount ??
+    activeBatch.exceptions.filter(
+      (e) => e.status === 'matched' || e.status === 'fee_written_off'
+    ).length;
+  const hasManualResolutions = resolvedExceptionsCount > 0;
+  const effectiveMatchRatePct =
+    activeBatch.effectiveMatchRatePct ?? activeBatch.matchRatePct;
+
+  const ledgerExceptionsCount =
+    activeBatch.ledgerExceptionsCount ??
+    activeBatch.exceptions.filter((e) => !e.isStandaloneAnomaly).length;
+  const standaloneAnomaliesCount =
+    activeBatch.standaloneAnomaliesCount ??
+    activeBatch.exceptions.filter((e) => e.isStandaloneAnomaly === true).length;
+  const hasStandaloneField =
+    activeBatch.standaloneAnomaliesCount !== undefined ||
+    activeBatch.exceptions.some((e) => e.isStandaloneAnomaly === true);
+
+  const ledgerFlaggedCount = hasStandaloneField
+    ? ledgerExceptionsCount
+    : Math.max(0, activeBatch.ledgerRows - activeBatch.matchedCount);
+  const extraAnomalyCount = hasStandaloneField
+    ? standaloneAnomaliesCount
+    : Math.max(0, counts.all - ledgerFlaggedCount);
+
+  const missingPriorCurrencies = useMemo(() => {
+    if (!comparison) return [];
+    const matched = new Set(comparison.currencyDeltas.map((cd) => cd.currency));
+    return currencyBreakdowns
+      .map((cb) => cb.currency)
+      .filter((ccy) => !matched.has(ccy));
+  }, [comparison, currencyBreakdowns]);
 
   const handleExportCsv = () => {
     downloadCsv(
@@ -189,6 +217,10 @@ export function ReconciliationDashboardView({
 
   const dashFilled = Math.max(0, Math.min(100, activeBatch.matchRatePct));
   const dashRemaining = Math.max(0, 100 - dashFilled);
+  const gaugeEffectiveLabel =
+    hasManualResolutions && effectiveMatchRatePct !== activeBatch.matchRatePct
+      ? `Effective ${effectiveMatchRatePct.toFixed(1)}%`
+      : null;
 
   return (
     <main className="flex-1 max-w-7xl w-full mx-auto px-gutter-lg sm:px-gutter-xl pt-section pb-28 sm:pb-28 lg:pb-10 mb-safe flex flex-col gap-gutter-xl">
@@ -325,20 +357,28 @@ export function ReconciliationDashboardView({
               {comparison.openExceptionDelta}
             </span>
             {comparison.currencyDeltas.length > 0 ? (
-              comparison.currencyDeltas.map((cd) => (
-                <span key={cd.currency} className="text-light-on-surface-variant">
-                  {comparison.currencyDeltas.length > 1
-                    ? `${cd.currency} Variance Δ: `
-                    : 'Variance Δ: '}
-                  {formatMoney(cd.unmatchedDeltaDiff, cd.currency, {
-                    signed: true,
-                    showCode: true,
-                  })}
-                </span>
-              ))
+              <>
+                {comparison.currencyDeltas.map((cd) => (
+                  <span key={cd.currency} className="text-light-on-surface-variant">
+                    {comparison.currencyDeltas.length > 1 || missingPriorCurrencies.length > 0
+                      ? `${cd.currency} Variance Δ: `
+                      : 'Variance Δ: '}
+                    {formatMoney(cd.unmatchedDeltaDiff, cd.currency, {
+                      signed: true,
+                      showCode: true,
+                    })}
+                  </span>
+                ))}
+                {missingPriorCurrencies.map((ccy) => (
+                  <span key={ccy} className="text-light-on-surface-variant">
+                    {ccy} Variance Δ: N/A — different currency
+                  </span>
+                ))}
+              </>
             ) : (
               <span className="text-light-on-surface-variant">
-                Currency changed ({comparison.priorCurrency} → {comparison.currency})
+                Variance Δ: N/A — different currency ({comparison.priorCurrency} →{' '}
+                {comparison.currency})
               </span>
             )}
           </div>
@@ -364,7 +404,7 @@ export function ReconciliationDashboardView({
 
         <article className="h-full bg-light-surface border border-light-outline-variant rounded-lg p-gutter-lg sm:p-gutter-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex flex-col gap-gutter-xs">
           <span className="font-label text-label-md text-light-on-surface-variant">
-            Fully Reconciled
+            {hasManualResolutions ? 'Initial Match Rate' : 'Fully Reconciled'}
           </span>
           <p className="font-headline text-headline-lg text-status-success tabular-nums">
             {activeBatch.matchRatePct.toFixed(1)}%
@@ -373,19 +413,25 @@ export function ReconciliationDashboardView({
             {activeBatch.matchedCount.toLocaleString()} / {activeBatch.ledgerRows.toLocaleString()} rows ·{' '}
             {formatMoney(activeBatch.matchedVolume, batchCurrency, { showCode: hasMultiCurrency })}
           </span>
+          {hasManualResolutions && (
+            <span className="font-label text-[11.5px] text-light-primary tabular-nums pt-0.5">
+              Effective / Resolved: {effectiveMatchRatePct.toFixed(1)}% ({resolvedExceptionsCount} manually resolved)
+            </span>
+          )}
         </article>
 
         <article className="h-full bg-light-surface border border-light-outline-variant rounded-lg p-gutter-lg sm:p-gutter-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex flex-col gap-gutter-xs">
           <span className="font-label text-label-md text-light-on-surface-variant">
-            Unmatched / Discrepancies
+            {hasManualResolutions ? 'Net Remaining Variance' : 'Unmatched / Discrepancies'}
           </span>
           <p className="font-headline text-headline-lg text-status-danger tabular-nums">
             {formatMoney(activeBatch.unmatchedDelta, batchCurrency)}
           </p>
           <span className="font-body text-body-sm text-light-on-surface-variant tabular-nums">
             {extraAnomalyCount > 0
-              ? `${ledgerFlaggedCount.toLocaleString()} ledger · +${extraAnomalyCount} extra`
-              : `${counts.all} flagged ${counts.all === 1 ? 'row' : 'rows'}`}
+              ? `${ledgerFlaggedCount.toLocaleString()} ledger · ${extraAnomalyCount} standalone`
+              : `${openExceptionsCount} open ${openExceptionsCount === 1 ? 'row' : 'rows'}`}
+            {hasManualResolutions ? ` · ${resolvedExceptionsCount} resolved` : ''}
           </span>
         </article>
 
@@ -444,6 +490,9 @@ export function ReconciliationDashboardView({
                 <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 font-body text-[12px] text-light-on-surface-variant">
                   <span>
                     {cb.matchedCount}/{cb.ledgerRows} rows
+                    {(cb.standaloneAnomaliesCount ?? 0) > 0
+                      ? ` · ${cb.standaloneAnomaliesCount} standalone`
+                      : ''}
                   </span>
                   <span className={cb.unmatchedDelta > 0 ? 'text-status-danger' : ''}>
                     Unmatched: {formatMoney(cb.unmatchedDelta, cb.currency)}
@@ -701,11 +750,19 @@ export function ReconciliationDashboardView({
               </span>
               <span className="font-body text-body-sm text-light-on-surface-variant tabular-nums">
                 {activeBatch.matchedCount.toLocaleString()} matched ·{' '}
+                {ledgerFlaggedCount.toLocaleString()} ledger{' '}
+                {ledgerFlaggedCount === 1 ? 'exception' : 'exceptions'}
                 {extraAnomalyCount > 0
-                  ? `${ledgerFlaggedCount.toLocaleString()} flagged (+${extraAnomalyCount} extra)`
-                  : `${counts.all} ${counts.all === 1 ? 'exception' : 'exceptions'}`}{' '}
-                · {activeBatch.bankBatches.toLocaleString()} bank{' '}
+                  ? ` · ${extraAnomalyCount.toLocaleString()} standalone ${
+                      extraAnomalyCount === 1 ? 'anomaly' : 'anomalies'
+                    }`
+                  : ''}
+              </span>
+              <span className="font-body text-[12px] text-light-on-surface-variant tabular-nums">
+                {activeBatch.ledgerRows.toLocaleString()} ledger rows ·{' '}
+                {activeBatch.bankBatches.toLocaleString()} bank{' '}
                 {activeBatch.bankBatches === 1 ? 'row' : 'rows'}
+                {gaugeEffectiveLabel ? ` · ${gaugeEffectiveLabel}` : ''}
               </span>
             </div>
           </div>

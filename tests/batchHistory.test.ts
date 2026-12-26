@@ -4,6 +4,7 @@ import type { AuditBatch } from '../src/types.ts';
 import {
   compareWithPriorBatch,
   duplicateAuditBatch,
+  recomputeBatchResolutionMetrics,
   rerunBatchWithTolerances,
   sortBatchesNewestFirst,
 } from '../src/lib/batchHistory.ts';
@@ -306,5 +307,83 @@ describe('batchHistory helpers', () => {
       { currency: 'USD', unmatchedDeltaDiff: -100, feeVarianceDiff: -5 },
       { currency: 'ETB', unmatchedDeltaDiff: -1000, feeVarianceDiff: 0 },
     ]);
+  });
+
+  it('syncs open/resolved counts, remaining variance, and effectiveMatchRatePct without mutating initial matchRatePct', () => {
+    const initial = makeBatch({
+      id: 'Q4-RES-1',
+      ledgerRows: 10,
+      matchedCount: 7,
+      matchRatePct: 70,
+      unmatchedDelta: 100,
+      feeVariance: 1.5,
+      currency: 'USD',
+      ledgerExceptionsCount: 3,
+      standaloneAnomaliesCount: 0,
+      currencyBreakdowns: [
+        {
+          currency: 'USD',
+          ledgerRows: 10,
+          matchedCount: 7,
+          totalProcessed: 1000,
+          matchedVolume: 700,
+          matchRatePct: 70,
+          unmatchedDelta: 100,
+          feeVariance: 1.5,
+          exceptionCount: 3,
+          ledgerExceptionsCount: 3,
+          standaloneAnomaliesCount: 0,
+        },
+      ],
+    });
+
+    // Resolve fee mismatch (fee_written_off) and duplicate (matched); flag pending
+    const updatedExceptions = initial.exceptions.map((e) => {
+      if (e.category === 'fee_mismatch') return { ...e, status: 'fee_written_off' as const };
+      if (e.category === 'duplicate') return { ...e, status: 'matched' as const };
+      return { ...e, status: 'flagged' as const };
+    });
+
+    const synced = recomputeBatchResolutionMetrics(
+      { ...initial, exceptions: updatedExceptions },
+      initial
+    );
+
+    assert.equal(synced.matchRatePct, 70);
+    assert.equal(synced.matchedCount, 7);
+    assert.equal(synced.effectiveMatchRatePct, 90);
+    assert.equal(synced.openExceptionsCount, 0);
+    assert.equal(synced.resolvedExceptionsCount, 2);
+    assert.equal(synced.unmatchedDelta, 0);
+    assert.equal(synced.feeVariance, 0);
+    assert.equal(synced.status, 'review'); // flagged item keeps batch in review
+    assert.equal(synced.currencyBreakdowns?.[0].unmatchedDelta, 0);
+    assert.equal(synced.currencyBreakdowns?.[0].feeVariance, 0);
+
+    // Re-running on a flagged item alone preserves variance idempotently
+    const rerunSync = recomputeBatchResolutionMetrics(synced, synced);
+    assert.equal(rerunSync.unmatchedDelta, 0);
+    assert.equal(rerunSync.feeVariance, 0);
+    assert.equal(rerunSync.effectiveMatchRatePct, 90);
+  });
+
+  it('adjusts sample batch variance incrementally without wiping macro snapshot totals', () => {
+    const sample = makeBatch({
+      id: 'SAMPLE-1',
+      isSample: true,
+      unmatchedDelta: 3800,
+      feeVariance: 360,
+    });
+    const updatedExceptions = sample.exceptions.map((e) =>
+      e.category === 'duplicate' ? { ...e, status: 'matched' as const } : e
+    );
+    const next = recomputeBatchResolutionMetrics(
+      { ...sample, exceptions: updatedExceptions },
+      sample
+    );
+    assert.equal(next.unmatchedDelta, 3700);
+    assert.equal(next.feeVariance, 360);
+    assert.equal(next.resolvedExceptionsCount, 1);
+    assert.equal(next.openExceptionsCount, 2);
   });
 });

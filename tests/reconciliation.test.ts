@@ -467,6 +467,66 @@ describe('multi-channel 3-way matching fixes', () => {
     // Fee mismatch rows must NOT be double-counted in matchedCount
     assert.equal(batch.matchedCount, 0);
     assert.equal(batch.matchedCount + batch.exceptions.length, batch.ledgerRows);
+    assert.equal(batch.ledgerExceptionsCount, 2);
+    assert.equal(batch.standaloneAnomaliesCount, 0);
+  });
+
+  it('tracks standalone post-loop anomalies separately from ledgerExceptionsCount', () => {
+    const ledger = parseCsvText(
+      [
+        'txn_id,gross_amount,settlement_date,channel,currency,status',
+        'TXN-OK-1,100.00,2026-12-12,Stripe,USD,Captured',
+        'TXN-MISS-1,200.00,2026-12-12,Stripe,USD,Captured',
+      ].join('\n'),
+      'ledger',
+      'ledger.csv'
+    );
+    const processor = parseCsvText(
+      [
+        'txn_id,ledger_ref,gross_amount,processor_fee,net_amount,settlement_date,channel,currency,status',
+        'STR-OK-1,TXN-OK-1,100.00,2.90,97.10,2026-12-12,Stripe,USD,Settled',
+      ].join('\n'),
+      'processor',
+      'processor.csv'
+    );
+    const bank = parseCsvText(
+      [
+        'settlement_date,net_amount,currency,narration,status',
+        '2026-12-13,97.10,USD,"Stripe deposit TXN-OK-1",Cleared',
+        '2026-12-13,550.00,USD,"Unlinked batch deposit BCH-PEND-99",Pending',
+      ].join('\n'),
+      'bank',
+      'bank.csv'
+    );
+    const mappings = inferCanonicalMappings([ledger, processor, bank]);
+    const batch = runThreeWayReconciliation({
+      batchId: 'STANDALONE-1',
+      title: 'Standalone Anomaly Split Test',
+      ledger,
+      processor,
+      bank,
+      mappings,
+      rules: {
+        primaryKeyStrategy: 'exact_id',
+        amountTolerance: 0.05,
+        dateWindowDays: 2,
+        feeVariancePct: 0.25,
+      },
+    });
+
+    assert.equal(batch.ledgerRows, 2);
+    assert.equal(batch.matchedCount, 1);
+    assert.equal(batch.ledgerExceptionsCount, 1);
+    assert.equal(batch.standaloneAnomaliesCount, 1);
+    assert.equal(batch.exceptions.length, 2);
+    assert.equal(batch.matchedCount + (batch.ledgerExceptionsCount ?? 0), batch.ledgerRows);
+    assert.equal(
+      batch.exceptions.filter((e) => e.isStandaloneAnomaly).length,
+      1
+    );
+    assert.equal(batch.openExceptionsCount, 2);
+    assert.equal(batch.resolvedExceptionsCount, 0);
+    assert.equal(batch.effectiveMatchRatePct, batch.matchRatePct);
   });
 });
 

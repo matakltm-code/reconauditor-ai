@@ -137,6 +137,8 @@ export interface AuditException {
   resolutionNote: string;
   resolvedAtUtc?: string;
   currency?: CurrencyCode;
+  /** True when generated from post-loop unlinked processor/bank scans (not tied 1:1 to a ledger row). */
+  isStandaloneAnomaly?: boolean;
   ledger: ThreeWayLeg;
   processor: ThreeWayLeg;
   bank: ThreeWayLeg;
@@ -154,6 +156,8 @@ export interface CurrencyBreakdown {
   unmatchedDelta: number;
   feeVariance: number;
   exceptionCount: number;
+  ledgerExceptionsCount?: number;
+  standaloneAnomaliesCount?: number;
 }
 
 export interface BatchInsights {
@@ -193,6 +197,12 @@ export interface AuditBatch {
   insights: BatchInsights;
   currency?: CurrencyCode;
   currencyBreakdowns?: CurrencyBreakdown[];
+  ledgerExceptionsCount?: number;
+  standaloneAnomaliesCount?: number;
+  openExceptionsCount?: number;
+  resolvedExceptionsCount?: number;
+  /** Effective match rate including manually resolved ledger exceptions without mutating initial matchRatePct. */
+  effectiveMatchRatePct?: number;
   auditNotes?: string;
   periodTag?: string;
   createdAtIso?: string;
