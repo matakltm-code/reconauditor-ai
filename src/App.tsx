@@ -22,7 +22,7 @@ import {
 } from './lib/storage';
 import { createInitialBatches, createInitialLogs } from './lib/sampleData';
 import { maskApiKey, nowUtcTimestamp } from './lib/formatters';
-import { TopNav } from './components/TopNav';
+import { MobileBottomNav, TopNav } from './components/TopNav';
 import { Footer } from './components/Footer';
 import { ToastBanner, type ToastMessage } from './components/Toast';
 import { AuditRunsHistoryView } from './views/AuditRunsHistoryView';
@@ -64,6 +64,7 @@ export default function App() {
   );
   const [queueBatchFilter, setQueueBatchFilter] = useState<string | 'all'>('all');
   const [queueExceptionId, setQueueExceptionId] = useState<string | null>(null);
+  const [openAboutModal, setOpenAboutModal] = useState(false);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const toastCounter = useRef(1);
   const toastTimer = useRef<number | null>(null);
@@ -317,12 +318,12 @@ export default function App() {
         id: `log-reset-${Date.now()}`,
         timestampUtc: nowUtcTimestamp(),
         eventType: 'SAMPLE_DATASET_RESET',
-        details: 'Restored Q4 2026 synthetic batches and cleared custom overrides.',
+        details: 'Restored default Q4 2026 batches and cleared custom overrides.',
         severity: 'info',
       },
       ...freshLogs,
     ]);
-    notify('info', 'Restored default Q4 2026 synthetic dataset.');
+    notify('info', 'Restored default Q4 2026 dataset.');
   };
 
   return (
@@ -337,6 +338,7 @@ export default function App() {
           navigate(r);
         }}
         byokReady={byokReady}
+        demoMode={settings.demoMode}
       />
 
       {route === 'dashboard' && (
@@ -412,6 +414,8 @@ export default function App() {
         <WorkspaceSettingsView
           settings={settings}
           apiKey={apiKey}
+          initialAboutOpen={openAboutModal}
+          onAboutHandled={() => setOpenAboutModal(false)}
           onSaveKeyAndMode={handleSaveKeyAndMode}
           onClearKey={handleClearKey}
           onUpdateSettings={(next) => setSettings(next)}
@@ -422,6 +426,14 @@ export default function App() {
       )}
 
       <Footer
+        onOpenAbout={() => {
+          setOpenAboutModal(true);
+          navigate('settings');
+        }}
+      />
+
+      <MobileBottomNav
+        activeRoute={route}
         onNavigate={(r) => {
           if (r === 'exceptions') {
             setQueueBatchFilter('all');

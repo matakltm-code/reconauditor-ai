@@ -19,6 +19,7 @@ import {
 } from '../lib/sampleData';
 import {
   inferCanonicalMappings,
+  isZeroValueUncomputedBatch,
   parseCsvText,
   runThreeWayReconciliation,
 } from '../lib/reconciliation';
@@ -71,9 +72,9 @@ const SOURCE_LABELS: Record<ReconciliationSource, string> = {
 
 function createSingleSampleDataset(source: ReconciliationSource): CsvDataset {
   const map: Record<ReconciliationSource, { csv: string; name: string }> = {
-    ledger: { csv: SAMPLE_LEDGER_CSV, name: 'ledger_q4_w51_synth.csv' },
-    processor: { csv: SAMPLE_PROCESSOR_CSV, name: 'stripe_chapa_w51_synth.csv' },
-    bank: { csv: SAMPLE_BANK_CSV, name: 'chase_settlement_w51_synth.csv' },
+    ledger: { csv: SAMPLE_LEDGER_CSV, name: 'ledger_q4_w51.csv' },
+    processor: { csv: SAMPLE_PROCESSOR_CSV, name: 'stripe_chapa_w51.csv' },
+    bank: { csv: SAMPLE_BANK_CSV, name: 'chase_settlement_w51.csv' },
   };
   const cfg = map[source];
   const parsed = parseCsvText(
@@ -90,7 +91,7 @@ function createSingleSampleDataset(source: ReconciliationSource): CsvDataset {
       category: 'spreadsheet',
       parserMode: 'sample',
       status: 'parsed_local',
-      statusMessage: 'Synthetic sample CSV loaded locally.',
+      statusMessage: 'Sample CSV loaded locally.',
       usedAi: false,
     },
   };
@@ -170,9 +171,14 @@ export function NewAuditWizardView({
   onLogEvent,
   onNotify,
 }: NewAuditWizardViewProps) {
-  const initialSamples = createSampleDatasets();
+  const [initialDatasets] = useState<Record<ReconciliationSource, CsvDataset | null>>(
+    () =>
+      settings.demoMode
+        ? createSampleDatasets()
+        : { ledger: null, processor: null, bank: null }
+  );
   const [datasets, setDatasets] =
-    useState<Record<ReconciliationSource, CsvDataset | null>>(initialSamples);
+    useState<Record<ReconciliationSource, CsvDataset | null>>(initialDatasets);
   const [slotFeedback, setSlotFeedback] = useState<
     Record<ReconciliationSource, SlotFeedback>
   >({
@@ -181,11 +187,13 @@ export function NewAuditWizardView({
     bank: EMPTY_SLOT_FEEDBACK,
   });
   const [mappings, setMappings] = useState<ColumnMapping[]>(() =>
-    inferCanonicalMappings([
-      initialSamples.ledger,
-      initialSamples.processor,
-      initialSamples.bank,
-    ])
+    initialDatasets.ledger && initialDatasets.processor && initialDatasets.bank
+      ? inferCanonicalMappings([
+          initialDatasets.ledger,
+          initialDatasets.processor,
+          initialDatasets.bank,
+        ])
+      : []
   );
   const [rules, setRules] = useState<MatchRules>({
     primaryKeyStrategy: 'exact_id',
@@ -194,7 +202,7 @@ export function NewAuditWizardView({
     feeVariancePct: settings.defaultFeeVariancePct,
   });
   const [batchTitle, setBatchTitle] = useState(
-    'Multi-Channel Q4 Synthetic Settlement Audit'
+    'Multi-Channel Q4 Settlement Audit'
   );
   const [batchId, setBatchId] = useState(
     `Q4-2026-W${53 + existingBatchCount}`
@@ -205,6 +213,13 @@ export function NewAuditWizardView({
   const [mappingNotice, setMappingNotice] = useState<string>('');
   const [dragTarget, setDragTarget] = useState<ReconciliationSource | null>(null);
   const [running, setRunning] = useState(false);
+  const [expandedGroups, setExpandedGroups] = useState<
+    Record<ReconciliationSource, boolean>
+  >({
+    ledger: true,
+    processor: false,
+    bank: false,
+  });
   const [previewModal, setPreviewModal] = useState<{
     source: ReconciliationSource;
     fileName: string;
@@ -258,13 +273,13 @@ export function NewAuditWizardView({
       inferCanonicalMappings([samples.ledger, samples.processor, samples.bank])
     );
     setMappingNotice(
-      'Loaded synthetic Q4 dataset (Ledger, Stripe/Chapa/Telebirr/CBEBirr, and Chase).'
+      'Loaded Q4 sample dataset (Ledger, Stripe/Chapa/Telebirr/CBEBirr, and Chase).'
     );
     setSchemaNormalized(false);
     setActiveStep(2);
     onLogEvent(
       'SAMPLE_DATASET_LOADED',
-      'Loaded 3 synthetic CSV sources (16 ledger, 15 processor, 4 bank batches).',
+      'Loaded 3 sample CSV sources (16 ledger, 15 processor, 4 bank batches).',
       'info'
     );
     onNotify('success', 'Sample dataset ready for schema review and audit.');
@@ -279,11 +294,11 @@ export function NewAuditWizardView({
     setSchemaNormalized(false);
     setActiveStep(2);
     setMappingNotice(
-      `Loaded synthetic sample CSV for ${SOURCE_LABELS[source]}. Review mapped headers below.`
+      `Loaded sample CSV for ${SOURCE_LABELS[source]}. Review mapped headers below.`
     );
     onLogEvent(
       'SAMPLE_SOURCE_FALLBACK',
-      `Loaded synthetic sample ${sample.fileName} into ${SOURCE_LABELS[source]} (${sample.rows.length} rows).`,
+      `Loaded sample ${sample.fileName} into ${SOURCE_LABELS[source]} (${sample.rows.length} rows).`,
       'info'
     );
     onNotify('info', `Loaded sample CSV for ${SOURCE_LABELS[source]}.`);
@@ -542,6 +557,19 @@ export function NewAuditWizardView({
         rules,
       });
       setRunning(false);
+      if (isZeroValueUncomputedBatch(created) || created.ledgerRows === 0) {
+        onNotify(
+          'warning',
+          'No valid monetary transactions found. Check your column mappings and try again.'
+        );
+        onLogEvent(
+          'AUDIT_RUN_EMPTY_GUARD',
+          `Prevented saving uncomputed $0 batch ${created.id}; verify transaction ID and amount column mappings.`,
+          'warning'
+        );
+        setActiveStep(2);
+        return;
+      }
       onBatchCreated(created);
     }, 180);
   };
@@ -635,7 +663,7 @@ export function NewAuditWizardView({
         </div>
       </section>
 
-      {/* Synthetic-Data Privacy Warning Banner */}
+      {/* Browser-Only Privacy Notice */}
       <aside
         role="alert"
         className="bg-status-warning-container border border-light-outline-variant rounded-lg p-gutter-lg flex items-start gap-gutter-md"
@@ -648,15 +676,14 @@ export function NewAuditWizardView({
         </span>
         <div className="flex flex-col gap-gutter-xs">
           <h2 className="font-title text-title-md text-on-status-warning-container">
-            Synthetic Data &amp; Browser-Only Privacy Notice
+            Data Privacy &amp; Browser-Only Processing
           </h2>
           <p className="font-body text-body-sm text-on-status-warning-container text-pretty">
-            Use synthetic sample statements, screenshots, and documents only —
-            never upload real bank statements, PII, or credentials. CSV, TSV,
-            Excel, DOCX, TXT, RTF, and text-layer PDFs parse locally in your
-            browser. Scanned PDFs and images (PNG/JPG/WEBP) are sent directly from
-            your browser to Gemini only when BYOK Ready mode is active — never to
-            an application backend.
+            Use non-sensitive test files — never upload real bank statements,
+            PII, or credentials. CSV, TSV, Excel, DOCX, TXT, RTF, and text-layer
+            PDFs parse locally in your browser. Scanned PDFs and images
+            (PNG/JPG/WEBP) are sent directly from your browser to Gemini only
+            when BYOK Ready mode is active — never to an application backend.
           </p>
         </div>
       </aside>
@@ -779,7 +806,9 @@ export function NewAuditWizardView({
         <span className="font-body text-[12px] text-light-on-surface-variant">
           {byokReady
             ? 'BYOK Ready: scanned PDFs & images use Gemini multimodal extraction'
-            : 'Demo Mode: spreadsheets & text docs parse locally; images/scans need BYOK key'}
+            : settings.demoMode
+            ? 'Demo Mode: spreadsheets & text docs parse locally; images/scans need BYOK key'
+            : 'No API key saved: spreadsheets & text docs parse locally; add a key in Settings for scans/images'}
         </span>
       </section>
 
@@ -1068,63 +1097,147 @@ export function NewAuditWizardView({
           </div>
         ) : (
           <>
-            {/* Mobile stacked rows below 640px */}
+            {/* Compact collapsible groups by source on mobile (<640px) */}
             <div className="sm:hidden divide-y divide-light-outline-variant">
-              {displayedMappings.map((m) => (
-                <div key={m.id} className="p-gutter-lg flex flex-col gap-gutter-sm">
-                  <div className="flex items-start justify-between gap-gutter-sm">
-                    <div className="min-w-0">
-                      <span className="font-label text-label-sm text-light-on-surface-variant block">
-                        {SOURCE_LABELS[m.source]}
-                      </span>
-                      <span className="font-mono text-mono-sm text-light-on-surface break-all">
-                        {m.rawHeader}
-                      </span>
+              {(['ledger', 'processor', 'bank'] as ReconciliationSource[]).map(
+                (sourceKey) => {
+                  const groupRows = displayedMappings.filter(
+                    (m) => m.source === sourceKey
+                  );
+                  if (groupRows.length === 0) return null;
+                  const isOpen = expandedGroups[sourceKey];
+                  const groupMapped = groupRows.filter(
+                    (m) => m.canonicalField !== 'ignore'
+                  ).length;
+                  const lowConfCount = groupRows.filter(
+                    (m) =>
+                      !m.overridden &&
+                      m.canonicalField !== 'ignore' &&
+                      m.confidence < 90
+                  ).length;
+
+                  return (
+                    <div key={sourceKey} className="bg-light-surface">
+                      <button
+                        type="button"
+                        aria-expanded={isOpen}
+                        onClick={() =>
+                          setExpandedGroups((prev) => ({
+                            ...prev,
+                            [sourceKey]: !prev[sourceKey],
+                          }))
+                        }
+                        className="w-full px-gutter-md py-gutter-md flex items-center justify-between gap-gutter-sm bg-light-surface-container-low hover:bg-light-surface-container transition-colors duration-120 ease-out text-left"
+                      >
+                        <div className="flex items-center gap-gutter-xs min-w-0">
+                          <span
+                            className="material-symbols-outlined text-[18px] text-light-primary shrink-0"
+                            aria-hidden="true"
+                          >
+                            {sourceKey === 'ledger'
+                              ? 'receipt_long'
+                              : sourceKey === 'processor'
+                              ? 'credit_card'
+                              : 'account_balance'}
+                          </span>
+                          <span className="font-title text-title-md text-light-on-surface truncate">
+                            {SOURCE_LABELS[sourceKey]}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-gutter-xs shrink-0">
+                          {lowConfCount > 0 && (
+                            <StatusPill tone="warning">
+                              <span className="tabular-nums">
+                                {lowConfCount} check
+                              </span>
+                            </StatusPill>
+                          )}
+                          <span className="font-mono text-[11px] px-1.5 py-0.5 rounded-sm bg-light-surface border border-light-outline-variant text-light-on-surface-variant tabular-nums">
+                            {groupMapped}/{groupRows.length}
+                          </span>
+                          <span
+                            className={`material-symbols-outlined text-[18px] text-light-on-surface-variant transition-transform duration-150 ${
+                              isOpen ? 'rotate-180' : ''
+                            }`}
+                            aria-hidden="true"
+                          >
+                            expand_more
+                          </span>
+                        </div>
+                      </button>
+
+                      {isOpen && (
+                        <div className="divide-y divide-light-outline-variant border-t border-light-outline-variant">
+                          {groupRows.map((m) => (
+                            <div
+                              key={m.id}
+                              className="px-gutter-md py-gutter-sm flex flex-col gap-1.5"
+                            >
+                              <div className="flex items-center justify-between gap-gutter-xs min-w-0">
+                                <div className="flex items-center gap-1 min-w-0 flex-wrap">
+                                  <span className="font-mono text-[11px] px-1.5 py-0.5 rounded-sm bg-light-surface-container text-light-on-surface break-all">
+                                    {m.rawHeader}
+                                  </span>
+                                  <span
+                                    className="text-light-on-surface-variant text-[11px] shrink-0"
+                                    aria-hidden="true"
+                                  >
+                                    →
+                                  </span>
+                                  <span
+                                    className={`font-label text-[11px] px-1.5 py-0.5 rounded-sm border ${
+                                      m.canonicalField === 'ignore'
+                                        ? 'bg-light-surface text-light-on-surface-variant border-light-outline-variant'
+                                        : 'bg-light-primary-container/60 text-light-on-primary-container border-light-primary/25'
+                                    }`}
+                                  >
+                                    {CANONICAL_FIELD_LABELS[m.canonicalField]}
+                                  </span>
+                                </div>
+                                <StatusPill
+                                  tone={
+                                    m.overridden
+                                      ? 'info'
+                                      : m.confidence >= 90
+                                      ? 'success'
+                                      : 'warning'
+                                  }
+                                >
+                                  <span className="tabular-nums text-[10.5px]">
+                                    {m.overridden ? 'Manual' : `${m.confidence}%`}
+                                  </span>
+                                </StatusPill>
+                              </div>
+                              <div className="flex items-center gap-gutter-sm">
+                                <span className="font-mono text-[11px] text-light-on-surface-variant truncate flex-1 min-w-0">
+                                  {m.sampleValue || ''}
+                                </span>
+                                <select
+                                  aria-label={`Canonical field for ${m.rawHeader}`}
+                                  value={m.canonicalField}
+                                  onChange={(e) =>
+                                    handleOverrideMapping(
+                                      m.id,
+                                      e.target.value as CanonicalField
+                                    )
+                                  }
+                                  className="shrink-0 max-w-[56%] rounded-sm border border-light-outline-variant bg-light-surface px-gutter-sm py-1 font-body text-[12px] text-light-on-surface focus:border-light-primary focus:outline-none focus:ring-1 focus:ring-light-primary"
+                                >
+                                  {CANONICAL_OPTIONS.map((opt) => (
+                                    <option key={opt} value={opt}>
+                                      {CANONICAL_FIELD_LABELS[opt]}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
                     </div>
-                    <StatusPill
-                      tone={
-                        m.overridden
-                          ? 'info'
-                          : m.confidence >= 90
-                          ? 'success'
-                          : 'warning'
-                      }
-                    >
-                      <span className="tabular-nums">
-                        {m.overridden ? 'Manual' : `${m.confidence}%`}
-                      </span>
-                    </StatusPill>
-                  </div>
-                  <div className="flex items-center justify-between gap-gutter-sm text-body-sm font-body text-light-on-surface-variant">
-                    <span>Sample:</span>
-                    <span className="font-mono text-mono-sm tabular-nums truncate">
-                      {m.sampleValue || '—'}
-                    </span>
-                  </div>
-                  <label className="flex flex-col gap-gutter-xs">
-                    <span className="font-label text-label-sm text-light-on-surface-variant">
-                      Canonical Target
-                    </span>
-                    <select
-                      aria-label={`Canonical field for ${m.rawHeader}`}
-                      value={m.canonicalField}
-                      onChange={(e) =>
-                        handleOverrideMapping(
-                          m.id,
-                          e.target.value as CanonicalField
-                        )
-                      }
-                      className="w-full rounded-sm border border-light-outline-variant bg-light-surface px-gutter-md py-gutter-sm font-body text-body-sm text-light-on-surface focus:border-light-primary focus:outline-none focus:ring-1 focus:ring-light-primary"
-                    >
-                      {CANONICAL_OPTIONS.map((opt) => (
-                        <option key={opt} value={opt}>
-                          {CANONICAL_FIELD_LABELS[opt]}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                </div>
-              ))}
+                  );
+                }
+              )}
             </div>
 
             {/* Tablet/Desktop horizontal scroll table */}
@@ -1315,7 +1428,7 @@ export function NewAuditWizardView({
               </span>
             </div>
             <span className="font-body text-[12px] leading-snug text-light-on-surface-variant">
-              Allows small rounding deltas (e.g. ±0.05 {currency}).
+              Allows small rounding differences ({currency}).
             </span>
           </label>
 

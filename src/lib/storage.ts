@@ -4,6 +4,7 @@ import type {
   StorageMode,
   WorkspaceSettings,
 } from '../types';
+import { isNoiseException, isZeroValueUncomputedBatch } from './reconciliation';
 
 const KEYS = {
   geminiKey: 'recon_gemini_key',
@@ -108,7 +109,25 @@ export function readStoredBatches(): AuditBatch[] | null {
     const raw = window.localStorage.getItem(KEYS.batches);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as AuditBatch[];
-    if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+    if (!Array.isArray(parsed) || parsed.length === 0) return null;
+
+    const sanitized = parsed
+      .map((batch) => {
+        const cleanExceptions = Array.isArray(batch.exceptions)
+          ? batch.exceptions.filter((exc) => !isNoiseException(exc))
+          : [];
+        return {
+          ...batch,
+          ledgerFileName: batch.ledgerFileName?.replace(/_synth(?=\.)/i, '') ?? batch.ledgerFileName,
+          processorFileName:
+            batch.processorFileName?.replace(/_synth(?=\.)/i, '') ?? batch.processorFileName,
+          bankFileName: batch.bankFileName?.replace(/_synth(?=\.)/i, '') ?? batch.bankFileName,
+          exceptions: cleanExceptions,
+        };
+      })
+      .filter((batch) => !isZeroValueUncomputedBatch(batch));
+
+    return sanitized.length > 0 ? sanitized : null;
   } catch {
     // Fallback to null
   }
@@ -128,7 +147,11 @@ export function readStoredLogs(): AuditLogEvent[] | null {
     const raw = window.localStorage.getItem(KEYS.logs);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as AuditLogEvent[];
-    if (Array.isArray(parsed)) return parsed;
+    if (Array.isArray(parsed)) {
+      return parsed.filter(
+        (entry) => !(entry.id === 'log-3' && entry.details.includes('AIza'))
+      );
+    }
   } catch {
     // Fallback to null
   }

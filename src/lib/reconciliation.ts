@@ -316,6 +316,109 @@ interface NormalizedRow {
   status: string;
 }
 
+const PLACEHOLDER_REF_REGEX = /^ROW-(LEDGER|PROCESSOR|BANK)-\d+$/i;
+
+const METADATA_HEADER_TOKENS = new Set([
+  'order_txn_ref',
+  'order_date',
+  'order_id',
+  'ledger_ref',
+  'ledger_status',
+  'ledger_date',
+  'transaction_id',
+  'txn_id',
+  'txn_ref',
+  'batch_id',
+  'batch_ref',
+  'payout_batch_id',
+  'payout_id',
+  'deposit_id',
+  'deposit_amount',
+  'gross_amount',
+  'gateway_gross_amt',
+  'net_amount',
+  'net_settlement_amt',
+  'processor_fee',
+  'chapa_fee_deducted',
+  'settlement_date',
+  'credit_posting_date',
+  'settlement_status',
+  'bank_name',
+  'bank_status',
+  'provider',
+  'channel',
+  'status',
+  'date',
+  'amount',
+  'fee',
+  'total',
+  'subtotal',
+  'grand_total',
+  'summary',
+  'header',
+  'footer',
+  'page',
+  'balance',
+  'opening_balance',
+  'closing_balance',
+  'description',
+  'notes',
+  'reference',
+  'reference_id',
+  'n/a',
+  'na',
+  'none',
+  'null',
+  'undefined',
+  '—',
+  '-',
+]);
+
+export function isPlaceholderRef(ref: string | undefined): boolean {
+  if (!ref) return true;
+  const trimmed = ref.trim();
+  return trimmed.length === 0 || PLACEHOLDER_REF_REGEX.test(trimmed);
+}
+
+export function isMetadataReference(ref: string | undefined): boolean {
+  if (!ref) return true;
+  const normalized = ref.trim().toLowerCase().replace(/[\s-]+/g, '_');
+  if (!normalized) return true;
+  if (PLACEHOLDER_REF_REGEX.test(ref.trim())) return true;
+  if (METADATA_HEADER_TOKENS.has(normalized)) return true;
+  if (/^(page_\d+|row_\d+|col_\d+|untitled)$/.test(normalized)) return true;
+  return false;
+}
+
+/**
+ * Returns true if an AuditException represents raw header metadata,
+ * a synthetic ROW-*-* placeholder, or a zero-value noise entry.
+ */
+export function isNoiseException(exc: AuditException): boolean {
+  if (isMetadataReference(exc.referenceId)) return true;
+  const ledgerAmt = Math.abs(exc.ledger.amount ?? 0);
+  const procAmt = Math.abs(exc.processor.amount ?? 0);
+  const bankAmt = Math.abs(exc.bank.amount ?? 0);
+  const deltaAmt = Math.abs(exc.delta ?? 0);
+  if (deltaAmt < 0.005 && ledgerAmt < 0.005 && procAmt < 0.005 && bankAmt < 0.005) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Returns true when an AuditBatch has zero computed monetary activity and no valid rows.
+ */
+export function isZeroValueUncomputedBatch(batch: AuditBatch): boolean {
+  return (
+    batch.totalProcessed <= 0 &&
+    batch.matchedVolume <= 0 &&
+    batch.unmatchedDelta <= 0 &&
+    batch.feeVariance <= 0 &&
+    batch.exceptions.filter((e) => !isNoiseException(e)).length === 0
+  );
+}
+
 function mapRowsForSource(
   ds: CsvDataset,
   mappings: ColumnMapping[]
@@ -329,13 +432,13 @@ function mapRowsForSource(
     }
   }
 
-  return ds.rows.map((raw, idx) => {
-    const txnId = normalizeId(
-      fieldMap.transaction_id ? raw[fieldMap.transaction_id] : ''
-    ) || `ROW-${ds.source.toUpperCase()}-${idx + 1}`;
-    const batchId = normalizeId(
-      fieldMap.batch_id ? raw[fieldMap.batch_id] : ''
-    );
+  const normalized: NormalizedRow[] = [];
+  for (const raw of ds.rows) {
+    const rawTxn = fieldMap.transaction_id ? raw[fieldMap.transaction_id] : '';
+    const rawBatch = fieldMap.batch_id ? raw[fieldMap.batch_id] : '';
+    const txnId = normalizeId(rawTxn);
+    const batchId = normalizeId(rawBatch);
+
     const grossRaw = fieldMap.gross_amount ? parseNumber(raw[fieldMap.gross_amount]) : 0;
     const netRaw = fieldMap.net_amount ? parseNumber(raw[fieldMap.net_amount]) : 0;
     const feeRaw = fieldMap.processor_fee ? parseNumber(raw[fieldMap.processor_fee]) : 0;
@@ -344,17 +447,23 @@ function mapRowsForSource(
     const netAmount = netRaw || (grossRaw ? round2(grossRaw - feeRaw) : 0);
     const fee = feeRaw || (grossRaw && netRaw ? round2(grossRaw - netRaw) : 0);
 
+    // Strip repeated header/metadata rows and completely blank/zero unmapped records
+    const primaryRef = txnId || batchId;
+    if (primaryRef && isMetadataReference(primaryRef)) continue;
+    if (grossAmount === 0 && netAmount === 0 && fee === 0) continue;
+    if (!primaryRef) continue;
+
     const date = normalizeDate(
       fieldMap.settlement_date ? raw[fieldMap.settlement_date] : ''
     );
     const channel =
-      (fieldMap.channel ? raw[fieldMap.channel] : '') ||
+      (fieldMap.channel ? raw[fieldMap.channel]?.trim() : '') ||
       (ds.source === 'bank' ? 'Bank' : 'Gateway');
     const status =
-      (fieldMap.status ? raw[fieldMap.status] : '') || 'Settled';
+      (fieldMap.status ? raw[fieldMap.status]?.trim() : '') || 'Settled';
 
-    return {
-      txnId,
+    normalized.push({
+      txnId: primaryRef,
       batchId,
       grossAmount,
       netAmount,
@@ -362,8 +471,10 @@ function mapRowsForSource(
       date,
       channel,
       status,
-    };
-  });
+    });
+  }
+
+  return normalized;
 }
 
 function getExpectedFeeRate(channel: string): number {

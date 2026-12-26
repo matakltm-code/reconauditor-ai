@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
   inferCanonicalMappings,
+  isMetadataReference,
+  isNoiseException,
+  isZeroValueUncomputedBatch,
   parseCsvText,
   runThreeWayReconciliation,
 } from '../src/lib/reconciliation';
@@ -154,5 +157,136 @@ describe('runThreeWayReconciliation', () => {
     assert.equal(batch.matchRatePct, 100);
     assert.equal(batch.unmatchedDelta, 0);
     assert.equal(batch.feeVariance, 0);
+  });
+
+  it('strips repeated header rows, placeholder IDs, and zero-value metadata rows', () => {
+    const ledger = parseCsvText(
+      [
+        'txn_id,gross_amount,settlement_date,channel,batch_id,status',
+        'order_date,0.00,2026-12-15,Ledger,header,Header',
+        'ledger_ref,0.00,2026-12-15,Ledger,header,Header',
+        'ROW-LEDGER-1,125.00,2026-12-15,Stripe,B-1,Captured',
+        'total,0.00,2026-12-15,Ledger,summary,Summary',
+        'TXN-REAL-1,100.00,2026-12-15,Stripe,B-1,Captured',
+      ].join('\n'),
+      'ledger',
+      'noisy_ledger.csv'
+    );
+    const processor = parseCsvText(
+      'txn_id,gross_amount,processor_fee,net_amount,settlement_date,channel,batch_id,status\nTXN-REAL-1,100.00,2.90,97.10,2026-12-15,Stripe,B-1,Settled',
+      'processor',
+      'p.csv'
+    );
+    const bank = parseCsvText(
+      'batch_id,settlement_date,net_amount,channel,status\nB-1,2026-12-16,97.10,Chase,Cleared',
+      'bank',
+      'b.csv'
+    );
+    const mappings = inferCanonicalMappings([ledger, processor, bank]);
+    const batch = runThreeWayReconciliation({
+      batchId: 'NOISE-FILTER',
+      title: 'Metadata Filter Test',
+      ledger,
+      processor,
+      bank,
+      mappings,
+      rules: {
+        primaryKeyStrategy: 'exact_id',
+        amountTolerance: 0.05,
+        dateWindowDays: 2,
+        feeVariancePct: 0.25,
+      },
+    });
+
+    assert.equal(batch.ledgerRows, 1);
+    assert.equal(batch.matchRatePct, 100);
+    assert.equal(batch.exceptions.length, 0);
+  });
+});
+
+describe('metadata and noise hygiene helpers', () => {
+  it('flags header tokens and ROW-*-* placeholders as metadata references', () => {
+    assert.equal(isMetadataReference('order_date'), true);
+    assert.equal(isMetadataReference('ledger_ref'), true);
+    assert.equal(isMetadataReference('ROW-LEDGER-42'), true);
+    assert.equal(isMetadataReference('total'), true);
+    assert.equal(isMetadataReference(''), true);
+    assert.equal(isMetadataReference('TXN-88412-CHP'), false);
+    assert.equal(isMetadataReference('BCH-4491-CHS'), false);
+  });
+
+  it('identifies zero-value metadata exceptions and uncomputed batches', () => {
+    const baseExc = {
+      id: 'exc-1',
+      batchId: 'B1',
+      referenceId: 'TXN-100',
+      channel: 'Stripe',
+      dateLabel: 'Dec 15',
+      isoDate: '2026-12-15',
+      category: 'unmatched_deposit' as const,
+      delta: 0,
+      status: 'open' as const,
+      aiNote: '',
+      resolutionNote: '',
+      ledger: { present: true, amount: 0, secondaryLine: '', statusLine: '', statusTone: 'neutral' as const },
+      processor: { present: false, amount: 0, secondaryLine: '', statusLine: '', statusTone: 'neutral' as const },
+      bank: { present: false, amount: 0, secondaryLine: '', statusLine: '', statusTone: 'neutral' as const },
+    };
+
+    assert.equal(isNoiseException(baseExc), true);
+    assert.equal(
+      isNoiseException({ ...baseExc, referenceId: 'ROW-LEDGER-3', delta: -50 }),
+      true
+    );
+    assert.equal(
+      isNoiseException({ ...baseExc, delta: -120, ledger: { ...baseExc.ledger, amount: 120 } }),
+      false
+    );
+
+    const emptyBatch = {
+      id: 'EMPTY',
+      title: 'Empty',
+      periodLabel: 'Dec 15, 2026',
+      dateLabel: 'Dec 15',
+      isoDate: '2026-12-15',
+      status: 'completed' as const,
+      runDurationSec: 0,
+      ledgerFileName: 'ledger.csv',
+      processorLabel: 'Stripe',
+      processorFileName: 'processor.csv',
+      bankLabel: 'Chase',
+      bankFileName: 'bank.csv',
+      ledgerRows: 0,
+      processorRows: 0,
+      bankBatches: 0,
+      totalProcessed: 0,
+      matchedCount: 0,
+      matchedVolume: 0,
+      matchRatePct: 0,
+      unmatchedDelta: 0,
+      feeVariance: 0,
+      rules: {
+        primaryKeyStrategy: 'exact_id' as const,
+        amountTolerance: 0.05,
+        dateWindowDays: 2,
+        feeVariancePct: 0.25,
+      },
+      exceptions: [baseExc],
+      insights: {
+        duplicateClusters: 0,
+        duplicateTotal: 0,
+        duplicateSummary: '',
+        estimatedHoursSaved: 0,
+        hoursSavedSummary: '',
+        modelLabel: 'Deterministic',
+        narrative: '',
+      },
+    };
+
+    assert.equal(isZeroValueUncomputedBatch(emptyBatch), true);
+    assert.equal(
+      isZeroValueUncomputedBatch({ ...emptyBatch, totalProcessed: 1250 }),
+      false
+    );
   });
 });

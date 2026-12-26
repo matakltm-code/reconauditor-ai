@@ -143,7 +143,7 @@ export async function testGeminiConnection(
       ok: true,
       latencyMs: 0,
       mode: 'demo',
-      message: 'Connection ready · Synthetic Demo Mode active (0ms local)',
+      message: 'Connection ready · Demo Mode active (local)',
     };
   }
   if (!apiKey.trim()) {
@@ -151,7 +151,7 @@ export async function testGeminiConnection(
       ok: false,
       latencyMs: 0,
       mode: demoMode ? 'demo' : 'live',
-      message: 'Enter a Gemini API key or enable Sample Demo Mode.',
+      message: 'Enter a Gemini API key or enable Demo Mode.',
     };
   }
   try {
@@ -198,7 +198,7 @@ export async function suggestColumnMappings(
       usedAi: false,
       latencyMs: 0,
       notice:
-        'Mapped locally using synthetic heuristic rules (Demo Mode active).',
+        'Mapped locally using heuristic rules (Demo Mode active).',
     };
   }
 

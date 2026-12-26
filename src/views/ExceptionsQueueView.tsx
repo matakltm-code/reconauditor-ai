@@ -10,6 +10,7 @@ import type {
 } from '../types';
 import { downloadCsv, formatMoney } from '../lib/formatters';
 import { explainExceptionWithGemini } from '../lib/geminiClient';
+import { isNoiseException } from '../lib/reconciliation';
 import {
   ExceptionCategoryPill,
   ResolutionStatusPill,
@@ -103,14 +104,26 @@ export function ExceptionsQueueView({
   );
   const [draftNote, setDraftNote] = useState('');
   const [explaining, setExplaining] = useState(false);
+  const [hideNoise, setHideNoise] = useState(true);
+  const [autoAdvance, setAutoAdvance] = useState(true);
 
-  const allExceptions = useMemo<AuditException[]>(() => {
+  const rawExceptions = useMemo<AuditException[]>(() => {
     const src =
       batchFilter === 'all'
         ? batches
         : batches.filter((b) => b.id === batchFilter);
     return src.flatMap((b) => b.exceptions);
   }, [batches, batchFilter]);
+
+  const hiddenNoiseCount = useMemo(
+    () => rawExceptions.filter((e) => isNoiseException(e)).length,
+    [rawExceptions]
+  );
+
+  const allExceptions = useMemo<AuditException[]>(
+    () => (hideNoise ? rawExceptions.filter((e) => !isNoiseException(e)) : rawExceptions),
+    [rawExceptions, hideNoise]
+  );
 
   const counts = useMemo(() => {
     const open = allExceptions.filter((e) => e.status === 'open');
@@ -152,14 +165,37 @@ export function ExceptionsQueueView({
     return batches.find((b) => b.id === selectedException.batchId) ?? null;
   }, [batches, selectedException]);
 
+  const selectedIndex = useMemo(() => {
+    if (!selectedException) return -1;
+    return filteredList.findIndex((e) => e.id === selectedException.id);
+  }, [filteredList, selectedException]);
+
+  const jumpRelative = (offset: number) => {
+    if (filteredList.length === 0) return;
+    const baseIdx = selectedIndex >= 0 ? selectedIndex : 0;
+    const nextIdx = (baseIdx + offset + filteredList.length) % filteredList.length;
+    setSelectedId(filteredList[nextIdx].id);
+  };
+
   const handleAction = (status: ResolutionStatus) => {
     if (!selectedException) return;
+    const currentId = selectedException.id;
+    const currentIdx = filteredList.findIndex((e) => e.id === currentId);
+    const nextCandidate =
+      autoAdvance && filteredList.length > 1
+        ? filteredList[currentIdx + 1] ?? filteredList[0]
+        : null;
+
     onResolveException(
       selectedException.batchId,
-      selectedException.id,
+      currentId,
       status,
       draftNote
     );
+
+    if (nextCandidate && nextCandidate.id !== currentId) {
+      setSelectedId(nextCandidate.id);
+    }
   };
 
   const handleExportCsv = () => {
@@ -214,7 +250,9 @@ export function ExceptionsQueueView({
       res.usedAi ? 'success' : 'info',
       res.usedAi
         ? `Updated AI note for ${selectedException.referenceId} via Gemini.`
-        : 'Demo Mode active — showing pre-computed audit explanation.'
+        : settings.demoMode
+        ? 'Demo Mode active — showing pre-computed audit explanation.'
+        : 'No Gemini API key configured — add a key in Settings for live explanations.'
     );
   };
 
@@ -280,10 +318,10 @@ export function ExceptionsQueueView({
         </div>
       </section>
 
-      {/* Category Tabs */}
+      {/* Category Tabs + Noise Filter Toggle */}
       <section
         aria-label="Exception categories"
-        className="flex flex-wrap items-center justify-between gap-gutter-md"
+        className="flex flex-col md:flex-row md:items-center md:justify-between gap-gutter-sm"
       >
         <div
           role="tablist"
@@ -310,6 +348,23 @@ export function ExceptionsQueueView({
             );
           })}
         </div>
+
+        <label className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded bg-light-surface border border-light-outline-variant cursor-pointer select-none shrink-0 self-start md:self-auto">
+          <input
+            type="checkbox"
+            checked={hideNoise}
+            onChange={(e) => setHideNoise(e.target.checked)}
+            className="w-4 h-4 rounded border-light-outline-variant text-light-primary focus:ring-light-primary"
+          />
+          <span className="font-label text-label-sm text-light-on-surface whitespace-nowrap">
+            Hide $0 entries
+          </span>
+          {hiddenNoiseCount > 0 && hideNoise && (
+            <span className="font-mono text-[10.5px] px-1.5 py-0.5 rounded-full bg-light-surface-container text-light-on-surface-variant tabular-nums">
+              {hiddenNoiseCount} hidden
+            </span>
+          )}
+        </label>
       </section>
 
       {/* Split Triage Workspace: Queue List + Side-by-Side 3-Way Inspector */}
@@ -420,10 +475,51 @@ export function ExceptionsQueueView({
           )}
         </div>
 
+        {/* Mobile Summary Strip above Inspector */}
+        {selectedException && (
+          <div className="lg:hidden flex items-center justify-between gap-gutter-sm px-gutter-md py-gutter-sm rounded-lg bg-light-surface border border-light-outline-variant shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+            <div className="flex flex-col min-w-0">
+              <span className="font-label text-label-sm text-light-on-surface-variant tabular-nums">
+                {selectedIndex + 1} of {filteredList.length} · {counts.all_open} open
+              </span>
+              <span className="font-mono text-mono-sm text-light-on-surface tabular-nums truncate">
+                Net Variance: {formatMoney(selectedException.delta, currency)}
+              </span>
+            </div>
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={() => jumpRelative(-1)}
+                disabled={filteredList.length <= 1}
+                aria-label="Previous exception"
+                className="inline-flex items-center gap-0.5 px-gutter-sm py-1 rounded-sm bg-light-surface-container-low border border-light-outline-variant font-label text-label-sm text-light-on-surface disabled:opacity-40"
+              >
+                <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                  chevron_left
+                </span>
+                <span>Prev</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => jumpRelative(1)}
+                disabled={filteredList.length <= 1}
+                aria-label="Next exception"
+                className="inline-flex items-center gap-0.5 px-gutter-sm py-1 rounded-sm bg-light-surface-container-low border border-light-outline-variant font-label text-label-sm text-light-on-surface disabled:opacity-40"
+              >
+                <span>Next</span>
+                <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                  chevron_right
+                </span>
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Right 7/12: Side-by-Side Comparison Inspector */}
         <aside
+          id="exception-inspector"
           aria-label="3-Way Comparison Inspector"
-          className="lg:col-span-7 bg-light-surface border border-light-outline-variant rounded-lg p-gutter-lg sm:p-gutter-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex flex-col gap-gutter-lg"
+          className="scroll-mt-20 lg:col-span-7 bg-light-surface border border-light-outline-variant rounded-lg p-gutter-lg sm:p-gutter-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex flex-col gap-gutter-lg"
         >
           {!selectedException ? (
             <div className="py-section text-center flex flex-col items-center gap-gutter-sm">
@@ -575,38 +671,67 @@ export function ExceptionsQueueView({
               </label>
 
               {/* Resolution Actions */}
-              <footer className="flex flex-col-reverse sm:flex-row sm:flex-wrap sm:items-center sm:justify-end gap-gutter-sm pt-gutter-md border-t border-light-outline-variant">
-                <button
-                  type="button"
-                  onClick={() => handleAction('flagged')}
-                  className="w-full sm:w-auto inline-flex items-center justify-center gap-gutter-xs px-gutter-md py-gutter-sm rounded-sm bg-light-surface text-status-danger border border-light-outline-variant hover:bg-status-danger-container transition-colors duration-120 ease-out font-label text-label-lg"
-                >
-                  Flag for Finance
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleAction('fee_written_off')}
-                  className="w-full sm:w-auto inline-flex items-center justify-center gap-gutter-xs px-gutter-md py-gutter-sm rounded-sm bg-light-surface text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container-low transition-colors duration-120 ease-out font-label text-label-lg"
-                >
-                  Write Off Fee
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleAction('matched')}
-                  className="w-full sm:w-auto inline-flex items-center justify-center gap-gutter-xs px-gutter-lg py-gutter-sm rounded-sm bg-light-primary text-light-on-primary border border-light-primary hover:bg-light-on-primary-container transition-colors duration-120 ease-out font-label text-label-lg"
-                >
-                  <span
-                    className="material-symbols-outlined text-title-md"
-                    aria-hidden="true"
+              <footer className="flex flex-col gap-gutter-md pt-gutter-md border-t border-light-outline-variant">
+                <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
+                  <label className="inline-flex items-center gap-gutter-xs cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={autoAdvance}
+                      onChange={(e) => setAutoAdvance(e.target.checked)}
+                      className="w-4 h-4 rounded border-light-outline-variant text-light-primary focus:ring-light-primary"
+                    />
+                    <span className="font-label text-label-sm text-light-on-surface-variant">
+                      Auto-advance to next exception after resolving
+                    </span>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => jumpRelative(1)}
+                    disabled={filteredList.length <= 1}
+                    className="inline-flex items-center gap-0.5 font-label text-label-sm text-light-primary hover:underline disabled:opacity-40"
                   >
-                    check
-                  </span>
-                  <span>
-                    {selectedException.status === 'matched'
-                      ? 'Marked Matched'
-                      : 'Mark Matched'}
-                  </span>
-                </button>
+                    <span>Next Exception</span>
+                    <span
+                      className="material-symbols-outlined text-[16px]"
+                      aria-hidden="true"
+                    >
+                      arrow_forward
+                    </span>
+                  </button>
+                </div>
+                <div className="flex flex-col-reverse sm:flex-row sm:flex-wrap sm:items-center sm:justify-end gap-gutter-sm">
+                  <button
+                    type="button"
+                    onClick={() => handleAction('flagged')}
+                    className="w-full sm:w-auto inline-flex items-center justify-center gap-gutter-xs px-gutter-md py-gutter-sm rounded-sm bg-light-surface text-status-danger border border-light-outline-variant hover:bg-status-danger-container transition-colors duration-120 ease-out font-label text-label-lg"
+                  >
+                    Flag for Finance
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleAction('fee_written_off')}
+                    className="w-full sm:w-auto inline-flex items-center justify-center gap-gutter-xs px-gutter-md py-gutter-sm rounded-sm bg-light-surface text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container-low transition-colors duration-120 ease-out font-label text-label-lg"
+                  >
+                    Write Off Fee
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleAction('matched')}
+                    className="w-full sm:w-auto inline-flex items-center justify-center gap-gutter-xs px-gutter-lg py-gutter-sm rounded-sm bg-light-primary text-light-on-primary border border-light-primary hover:bg-light-on-primary-container transition-colors duration-120 ease-out font-label text-label-lg"
+                  >
+                    <span
+                      className="material-symbols-outlined text-title-md"
+                      aria-hidden="true"
+                    >
+                      check
+                    </span>
+                    <span>
+                      {selectedException.status === 'matched'
+                        ? 'Marked Matched'
+                        : 'Mark Matched'}
+                    </span>
+                  </button>
+                </div>
               </footer>
             </>
           )}

@@ -106,32 +106,38 @@ export function AuditRunsHistoryView({
             Payment Processors, and Bank Statements.
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-gutter-md shrink-0">
+        <div className="grid grid-cols-2 sm:flex sm:flex-nowrap items-center gap-gutter-sm sm:gap-gutter-md w-full md:w-auto shrink-0">
           <button
             type="button"
             onClick={onStartNewAudit}
-            className="inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-gutter-sm rounded-sm bg-light-surface text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container-low transition-colors duration-120 ease-out"
+            className="min-w-0 inline-flex items-center justify-center gap-1.5 sm:gap-gutter-sm px-gutter-sm sm:px-gutter-lg py-gutter-sm rounded-sm bg-light-surface text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container-low transition-colors duration-120 ease-out whitespace-nowrap"
           >
             <span
-              className="material-symbols-outlined text-title-md"
+              className="material-symbols-outlined text-[18px] sm:text-title-md shrink-0"
               aria-hidden="true"
             >
               upload_file
             </span>
-            <span className="font-label text-label-lg">Upload Source Files</span>
+            <span className="font-label text-[13px] sm:text-label-lg truncate">
+              <span className="sm:hidden">Upload Files</span>
+              <span className="hidden sm:inline">Upload Source Files</span>
+            </span>
           </button>
           <button
             type="button"
             onClick={onStartNewAudit}
-            className="inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-gutter-sm rounded-sm bg-light-primary text-light-on-primary border border-light-primary hover:bg-light-on-primary-container transition-colors duration-120 ease-out"
+            className="min-w-0 inline-flex items-center justify-center gap-1.5 sm:gap-gutter-sm px-gutter-sm sm:px-gutter-lg py-gutter-sm rounded-sm bg-light-primary text-light-on-primary border border-light-primary hover:bg-light-on-primary-container transition-colors duration-120 ease-out whitespace-nowrap"
           >
             <span
-              className="material-symbols-outlined text-title-md"
+              className="material-symbols-outlined text-[18px] sm:text-title-md shrink-0"
               aria-hidden="true"
             >
               add
             </span>
-            <span className="font-label text-label-lg">New 3-Way Audit</span>
+            <span className="font-label text-[13px] sm:text-label-lg truncate">
+              <span className="sm:hidden">New Audit</span>
+              <span className="hidden sm:inline">New 3-Way Audit</span>
+            </span>
           </button>
         </div>
       </section>
