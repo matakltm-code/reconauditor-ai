@@ -15,6 +15,13 @@ import {
   ExceptionCategoryPill,
   ResolutionStatusPill,
 } from '../components/StatusPill';
+import {
+  Button,
+  ConfirmDialog,
+  EmptyState,
+  PageHeader,
+  SegmentedTabs,
+} from '../components/ui';
 
 interface ExceptionsQueueViewProps {
   batches: AuditBatch[];
@@ -106,6 +113,14 @@ export function ExceptionsQueueView({
   const [explaining, setExplaining] = useState(false);
   const [hideNoise, setHideNoise] = useState(true);
   const [autoAdvance, setAutoAdvance] = useState(true);
+  const [pendingAction, setPendingAction] = useState<{
+    status: 'fee_written_off' | 'flagged';
+    batchId: string;
+    exceptionId: string;
+    referenceId: string;
+    delta: number;
+    note: string;
+  } | null>(null);
 
   const rawExceptions = useMemo<AuditException[]>(() => {
     const src =
@@ -177,25 +192,44 @@ export function ExceptionsQueueView({
     setSelectedId(filteredList[nextIdx].id);
   };
 
-  const handleAction = (status: ResolutionStatus) => {
-    if (!selectedException) return;
-    const currentId = selectedException.id;
+  const executeResolve = (
+    batchId: string,
+    currentId: string,
+    status: ResolutionStatus,
+    note: string
+  ) => {
     const currentIdx = filteredList.findIndex((e) => e.id === currentId);
     const nextCandidate =
       autoAdvance && filteredList.length > 1
         ? filteredList[currentIdx + 1] ?? filteredList[0]
         : null;
 
-    onResolveException(
-      selectedException.batchId,
-      currentId,
-      status,
-      draftNote
-    );
+    onResolveException(batchId, currentId, status, note);
 
     if (nextCandidate && nextCandidate.id !== currentId) {
       setSelectedId(nextCandidate.id);
     }
+  };
+
+  const handleAction = (status: ResolutionStatus) => {
+    if (!selectedException) return;
+    if (status === 'fee_written_off' || status === 'flagged') {
+      setPendingAction({
+        status,
+        batchId: selectedException.batchId,
+        exceptionId: selectedException.id,
+        referenceId: selectedException.referenceId,
+        delta: selectedException.delta,
+        note: draftNote,
+      });
+      return;
+    }
+    executeResolve(
+      selectedException.batchId,
+      selectedException.id,
+      status,
+      draftNote
+    );
   };
 
   const handleExportCsv = () => {
@@ -276,78 +310,47 @@ export function ExceptionsQueueView({
   return (
     <main className="flex-1 max-w-7xl w-full mx-auto px-gutter-lg sm:px-gutter-xl py-section flex flex-col gap-gutter-xl">
       {/* Header */}
-      <section className="flex flex-col md:flex-row md:items-center md:justify-between gap-gutter-lg">
-        <div className="flex flex-col gap-gutter-xs">
-          <h1 className="font-headline text-headline-lg text-light-on-surface">
-            Exceptions &amp; Resolution Queue
-          </h1>
-          <p className="font-body text-body-md text-light-on-surface-variant">
-            Triage unmatched deposits, fee mismatches, partial refunds, and
-            potential duplicates with 3-way row inspection.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-gutter-sm w-full md:w-auto shrink-0">
-          <select
-            aria-label="Filter by batch"
-            value={batchFilter}
-            onChange={(e) => setBatchFilter(e.target.value)}
-            className="w-full sm:w-auto rounded-sm border border-light-outline-variant bg-light-surface px-gutter-md py-gutter-sm font-body text-body-sm text-light-on-surface focus:border-light-primary focus:outline-none focus:ring-1 focus:ring-light-primary"
-          >
-            <option value="all">All Batches</option>
-            {batches.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.id}
-              </option>
-            ))}
-          </select>
-          <button
-            type="button"
-            onClick={handleExportCsv}
-            className="w-full sm:w-auto inline-flex items-center justify-center gap-gutter-xs px-gutter-lg py-gutter-sm rounded-sm bg-light-surface text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container-low transition-colors duration-120 ease-out whitespace-nowrap"
-          >
-            <span
-              className="material-symbols-outlined text-title-md"
-              aria-hidden="true"
+      <PageHeader
+        title="Exceptions & Resolution Queue"
+        description="Triage unmatched deposits, fee mismatches, partial refunds, and potential duplicates with 3-way row inspection."
+        actions={
+          <div className="flex flex-wrap items-center gap-gutter-sm w-full md:w-auto">
+            <select
+              aria-label="Filter by batch"
+              value={batchFilter}
+              onChange={(e) => setBatchFilter(e.target.value)}
+              className="w-full sm:w-auto rounded-sm border border-light-outline-variant bg-light-surface px-gutter-md py-gutter-sm font-body text-body-sm text-light-on-surface focus:border-light-primary focus:outline-none focus:ring-1 focus:ring-light-primary"
             >
-              download
-            </span>
-            <span className="font-label text-label-lg">
+              <option value="all">All Batches</option>
+              {batches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.id}
+                </option>
+              ))}
+            </select>
+            <Button
+              variant="secondary"
+              icon="download"
+              onClick={handleExportCsv}
+              className="w-full sm:w-auto"
+            >
               Export Exceptions CSV
-            </span>
-          </button>
-        </div>
-      </section>
+            </Button>
+          </div>
+        }
+      />
 
       {/* Category Tabs + Noise Filter Toggle */}
       <section
         aria-label="Exception categories"
         className="flex flex-col md:flex-row md:items-center md:justify-between gap-gutter-sm"
       >
-        <div
-          role="tablist"
-          aria-label="Exception queue filter"
-          className="flex flex-nowrap overflow-x-auto no-scrollbar max-w-full items-center gap-gutter-xs p-gutter-xs bg-light-surface-container rounded border border-light-outline-variant"
-        >
-          {tabs.map((t) => {
-            const active = tab === t.id;
-            return (
-              <button
-                key={t.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => setTab(t.id)}
-                className={`px-gutter-md py-gutter-xs rounded-sm font-label text-label-md whitespace-nowrap shrink-0 transition-colors duration-120 ease-out tabular-nums ${
-                  active
-                    ? 'bg-light-surface text-light-on-surface shadow-xs'
-                    : 'text-light-on-surface-variant hover:text-light-on-surface'
-                }`}
-              >
-                {t.label} ({t.count})
-              </button>
-            );
-          })}
-        </div>
+        <SegmentedTabs
+          ariaLabel="Exception queue filter"
+          tabs={tabs}
+          value={tab}
+          onChange={setTab}
+        />
 
         <label className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded bg-light-surface border border-light-outline-variant cursor-pointer select-none shrink-0 self-start md:self-auto">
           <input
@@ -372,20 +375,12 @@ export function ExceptionsQueueView({
         {/* Left 5/12: Queue Table */}
         <div className="lg:col-span-5 bg-light-surface border border-light-outline-variant rounded-lg overflow-hidden">
           {filteredList.length === 0 ? (
-            <div className="p-gutter-xl text-center flex flex-col items-center gap-gutter-sm">
-              <span
-                className="material-symbols-outlined text-headline-lg text-status-success"
-                aria-hidden="true"
-              >
-                task_alt
-              </span>
-              <p className="font-title text-title-md text-light-on-surface">
-                No exceptions in this queue.
-              </p>
-              <p className="font-body text-body-sm text-light-on-surface-variant">
-                Switch tabs or batches to review other records.
-              </p>
-            </div>
+            <EmptyState
+              icon="task_alt"
+              iconTone="success"
+              title="No exceptions in this queue."
+              description="Switch tabs or batches to review other records."
+            />
           ) : (
             <div className="overflow-x-auto max-h-[640px] overflow-y-auto">
               <table className="w-full min-w-[360px] text-left border-collapse">
@@ -700,43 +695,99 @@ export function ExceptionsQueueView({
                   </button>
                 </div>
                 <div className="flex flex-col-reverse sm:flex-row sm:flex-wrap sm:items-center sm:justify-end gap-gutter-sm">
-                  <button
-                    type="button"
+                  <Button
+                    variant="ghostDanger"
+                    icon="flag"
                     onClick={() => handleAction('flagged')}
-                    className="w-full sm:w-auto inline-flex items-center justify-center gap-gutter-xs px-gutter-md py-gutter-sm rounded-sm bg-light-surface text-status-danger border border-light-outline-variant hover:bg-status-danger-container transition-colors duration-120 ease-out font-label text-label-lg"
+                    className="w-full sm:w-auto"
                   >
                     Flag for Finance
-                  </button>
-                  <button
-                    type="button"
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    icon="receipt_long"
                     onClick={() => handleAction('fee_written_off')}
-                    className="w-full sm:w-auto inline-flex items-center justify-center gap-gutter-xs px-gutter-md py-gutter-sm rounded-sm bg-light-surface text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container-low transition-colors duration-120 ease-out font-label text-label-lg"
+                    className="w-full sm:w-auto"
                   >
                     Write Off Fee
-                  </button>
-                  <button
-                    type="button"
+                  </Button>
+                  <Button
+                    variant="primary"
+                    icon="check"
                     onClick={() => handleAction('matched')}
-                    className="w-full sm:w-auto inline-flex items-center justify-center gap-gutter-xs px-gutter-lg py-gutter-sm rounded-sm bg-light-primary text-light-on-primary border border-light-primary hover:bg-light-on-primary-container transition-colors duration-120 ease-out font-label text-label-lg"
+                    className="w-full sm:w-auto"
                   >
-                    <span
-                      className="material-symbols-outlined text-title-md"
-                      aria-hidden="true"
-                    >
-                      check
-                    </span>
-                    <span>
-                      {selectedException.status === 'matched'
-                        ? 'Marked Matched'
-                        : 'Mark Matched'}
-                    </span>
-                  </button>
+                    {selectedException.status === 'matched'
+                      ? 'Marked Matched'
+                      : 'Mark Matched'}
+                  </Button>
                 </div>
               </footer>
             </>
           )}
         </aside>
       </section>
+
+      <ConfirmDialog
+        open={Boolean(pendingAction)}
+        tone={pendingAction?.status === 'flagged' ? 'danger' : 'warning'}
+        icon={pendingAction?.status === 'flagged' ? 'flag' : 'receipt_long'}
+        title={
+          pendingAction?.status === 'flagged'
+            ? 'Flag Exception for Finance?'
+            : 'Write Off Fee Variance?'
+        }
+        description={
+          pendingAction?.status === 'flagged'
+            ? 'This will escalate the record for finance controller review and record an audit log entry.'
+            : 'This will resolve the variance as a written-off gateway fee and record an audit log entry.'
+        }
+        details={
+          pendingAction && (
+            <div className="flex flex-col gap-1">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-label text-label-sm text-light-on-surface-variant">
+                  Reference
+                </span>
+                <span className="font-mono text-mono-sm text-light-on-surface">
+                  {pendingAction.referenceId} ({pendingAction.batchId})
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-label text-label-sm text-light-on-surface-variant">
+                  Net Variance
+                </span>
+                <span className="font-mono text-mono-sm font-semibold tabular-nums text-light-on-surface">
+                  {formatMoney(pendingAction.delta, currency)}
+                </span>
+              </div>
+              {pendingAction.note.trim() && (
+                <p className="font-body text-[12px] text-light-on-surface-variant pt-1 border-t border-light-outline-variant">
+                  Note: &ldquo;{pendingAction.note.trim()}&rdquo;
+                </p>
+              )}
+            </div>
+          )
+        }
+        confirmLabel={
+          pendingAction?.status === 'flagged'
+            ? 'Confirm Flag'
+            : 'Confirm Write-Off'
+        }
+        cancelLabel="Cancel"
+        onCancel={() => setPendingAction(null)}
+        onConfirm={() => {
+          if (!pendingAction) return;
+          const target = pendingAction;
+          setPendingAction(null);
+          executeResolve(
+            target.batchId,
+            target.exceptionId,
+            target.status,
+            target.note
+          );
+        }}
+      />
     </main>
   );
 }

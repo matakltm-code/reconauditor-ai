@@ -11,6 +11,13 @@ import {
   readApiKeyDraft,
   saveApiKeyDraft,
 } from '../lib/storage';
+import {
+  Button,
+  Card,
+  ConfirmDialog,
+  Modal,
+  PageHeader,
+} from '../components/ui';
 
 interface WorkspaceSettingsViewProps {
   settings: WorkspaceSettings;
@@ -78,24 +85,6 @@ export function WorkspaceSettingsView({
       onAboutHandled?.();
     }
   }, [initialAboutOpen, onAboutHandled]);
-
-  useEffect(() => {
-    if (!aboutOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setAboutOpen(false);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [aboutOpen]);
-
-  useEffect(() => {
-    if (!confirmClearOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setConfirmClearOpen(false);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [confirmClearOpen]);
 
   useEffect(() => {
     const draft = readApiKeyDraft();
@@ -325,22 +314,16 @@ export function WorkspaceSettingsView({
   return (
     <main className="flex-1 max-w-5xl w-full mx-auto px-gutter-lg sm:px-gutter-xl pt-section pb-28 lg:pb-12 flex flex-col gap-gutter-xl">
       {/* Page Header */}
-      <section className="flex flex-col gap-gutter-xs">
-        <h1 className="font-headline text-headline-lg text-light-on-surface">
-          Browser API Key &amp; Workspace Settings
-        </h1>
-        <p className="font-body text-body-md text-light-on-surface-variant text-pretty max-w-prose">
-          No account or login required. Configure your client-side Gemini API
-          key, demo mode, and default reconciliation tolerances directly in this
-          browser.
-        </p>
-      </section>
+      <PageHeader
+        title="Browser API Key & Workspace Settings"
+        description="No account or login required. Configure your client-side Gemini API key, demo mode, and default reconciliation tolerances directly in this browser."
+      />
 
       {/* Card 1: Client-Side Gemini API Key (BYOK) */}
-      <section
+      <Card
         id="gemini-byok-card"
         aria-label="Client-Side Gemini API Key"
-        className="scroll-mt-24 scroll-mb-32 bg-light-surface border border-light-outline-variant rounded-lg p-gutter-lg sm:p-gutter-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex flex-col gap-gutter-lg"
+        className="scroll-mt-24 scroll-mb-32 flex flex-col gap-gutter-lg"
       >
         <header className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-gutter-md pb-gutter-md border-b border-light-outline-variant">
           <div className="flex flex-col gap-gutter-xs">
@@ -454,22 +437,15 @@ export function WorkspaceSettingsView({
                 </button>
               </div>
             </div>
-            <button
-              type="button"
-              disabled={testing}
+            <Button
+              variant="secondary"
+              icon="bolt"
+              loading={testing}
               onClick={handleTest}
-              className="scroll-mb-32 w-full sm:w-auto inline-flex items-center justify-center gap-gutter-xs px-gutter-lg py-gutter-sm rounded-sm bg-light-surface text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container-low transition-colors duration-120 ease-out shrink-0 disabled:opacity-60"
+              className="scroll-mb-32 w-full sm:w-auto shrink-0"
             >
-              <span
-                className="material-symbols-outlined text-title-md"
-                aria-hidden="true"
-              >
-                {testing ? 'progress_activity' : 'bolt'}
-              </span>
-              <span className="font-label text-label-lg">
-                {testing ? 'Testing...' : 'Test Connection'}
-              </span>
-            </button>
+              {testing ? 'Testing...' : 'Test Connection'}
+            </Button>
           </div>
           <p className={`font-body text-body-sm tabular-nums ${feedbackColor}`}>
             {feedback.text}
@@ -539,34 +515,37 @@ export function WorkspaceSettingsView({
         </div>
 
         <footer className="scroll-mb-32 flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-gutter-sm sm:gap-gutter-md pt-gutter-md border-t border-light-outline-variant">
-          <button
-            type="button"
+          <Button
+            variant="ghostDanger"
+            icon="delete"
             onClick={() => setConfirmClearOpen(true)}
-            className="scroll-mb-32 w-full sm:w-auto inline-flex items-center justify-center gap-gutter-xs px-gutter-lg py-gutter-sm rounded-sm bg-light-error text-light-on-error border border-light-error hover:bg-light-on-error-container transition-colors duration-120 ease-out font-label text-label-lg"
+            className="scroll-mb-32 w-full sm:w-auto"
           >
             Clear Key
-          </button>
+          </Button>
           <div className="flex flex-col sm:flex-row sm:items-center gap-gutter-sm w-full sm:w-auto">
             {hasUnsavedKeyChanges && (
               <span className="font-label text-label-sm text-status-warning text-center sm:text-right">
                 Unsaved changes
               </span>
             )}
-            <button
-              type="button"
+            <Button
+              variant="success"
+              icon="save"
+              size="lg"
               onClick={handleSave}
-              className="scroll-mb-32 w-full sm:w-auto inline-flex items-center justify-center gap-gutter-xs px-gutter-xl py-gutter-sm rounded-sm bg-light-primary text-light-on-primary border border-light-primary hover:bg-light-on-primary-container transition-colors duration-120 ease-out font-label text-label-lg"
+              className="scroll-mb-32 w-full sm:w-auto"
             >
               Save to Browser
-            </button>
+            </Button>
           </div>
         </footer>
-      </section>
+      </Card>
 
       {/* Card 2: Default Reconciliation Tolerances & Currency */}
-      <section
+      <Card
         aria-label="Default reconciliation settings"
-        className="bg-light-surface border border-light-outline-variant rounded-lg p-gutter-lg sm:p-gutter-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex flex-col gap-gutter-lg"
+        className="flex flex-col gap-gutter-lg"
       >
         <div>
           <h2 className="font-title text-title-lg text-light-on-surface">
@@ -664,42 +643,21 @@ export function WorkspaceSettingsView({
             Resetting restores the default Q4 2026 batches and clears custom
             overrides.
           </span>
-          {!confirmReset ? (
-            <button
-              type="button"
-              onClick={() => setConfirmReset(true)}
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-gutter-xs px-gutter-lg py-gutter-sm rounded-sm bg-light-surface text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container-low transition-colors duration-120 ease-out font-label text-label-lg shrink-0"
-            >
-              Reset Sample Dataset
-            </button>
-          ) : (
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-gutter-sm w-full sm:w-auto shrink-0">
-              <button
-                type="button"
-                onClick={() => setConfirmReset(false)}
-                className="w-full sm:w-auto px-gutter-md py-gutter-xs rounded-sm bg-light-surface text-light-on-surface-variant border border-light-outline-variant font-label text-label-md"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setConfirmReset(false);
-                  onResetSampleData();
-                }}
-                className="w-full sm:w-auto px-gutter-md py-gutter-xs rounded-sm bg-light-error text-light-on-error font-label text-label-md"
-              >
-                Confirm Reset
-              </button>
-            </div>
-          )}
+          <Button
+            variant="ghostDanger"
+            icon="restart_alt"
+            onClick={() => setConfirmReset(true)}
+            className="w-full sm:w-auto shrink-0"
+          >
+            Reset Sample Dataset
+          </Button>
         </footer>
-      </section>
+      </Card>
 
       {/* Card 3: About ReconAuditor AI */}
-      <section
+      <Card
         aria-label="About ReconAuditor AI"
-        className="bg-light-surface border border-light-outline-variant rounded-lg p-gutter-lg sm:p-gutter-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-gutter-md"
+        className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-gutter-md"
       >
         <div className="flex flex-col gap-gutter-xs">
           <h2 className="font-title text-title-lg text-light-on-surface">
@@ -710,161 +668,116 @@ export function WorkspaceSettingsView({
             maintainer contact details.
           </p>
         </div>
-        <button
-          type="button"
+        <Button
+          variant="secondary"
+          icon="info"
           onClick={() => setAboutOpen(true)}
-          className="w-full sm:w-auto inline-flex items-center justify-center gap-gutter-xs px-gutter-lg py-gutter-sm rounded-sm bg-light-surface text-light-primary border border-light-outline-variant hover:bg-light-primary-container/40 transition-colors duration-120 ease-out font-label text-label-lg shrink-0"
+          className="w-full sm:w-auto shrink-0 text-light-primary hover:bg-light-primary-container/40"
         >
-          <span className="material-symbols-outlined text-title-md" aria-hidden="true">
-            info
-          </span>
-          <span>About &amp; Contact</span>
-        </button>
-      </section>
+          About &amp; Contact
+        </Button>
+      </Card>
 
       {/* About Modal / Drawer */}
-      {aboutOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="about-modal-title"
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-gutter-lg bg-slate-900/50 backdrop-blur-[2px]"
-          onClick={() => setAboutOpen(false)}
-        >
-          <div
-            className="w-full sm:max-w-lg bg-light-surface border border-light-outline-variant rounded-t-xl sm:rounded-lg shadow-xl overflow-hidden flex flex-col max-h-[85vh]"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <header className="px-gutter-lg py-gutter-md border-b border-light-outline-variant flex items-start justify-between gap-gutter-md">
-              <div>
-                <h2
-                  id="about-modal-title"
-                  className="font-headline text-title-lg text-light-on-surface"
-                >
-                  ReconAuditor AI
-                </h2>
-                <p className="font-label text-label-sm text-light-on-surface-variant">
-                  v1.0.0 · Open-source under MIT License
-                </p>
-              </div>
-              <button
-                type="button"
-                aria-label="Close about dialog"
-                onClick={() => setAboutOpen(false)}
-                className="p-1 rounded text-light-on-surface-variant hover:bg-light-surface-container-low shrink-0"
-              >
-                <span className="material-symbols-outlined" aria-hidden="true">
-                  close
-                </span>
-              </button>
-            </header>
+      <Modal
+        open={aboutOpen}
+        onClose={() => setAboutOpen(false)}
+        title="ReconAuditor AI"
+        titleId="about-modal-title"
+        subtitle={
+          <span className="font-label text-label-sm text-light-on-surface-variant">
+            v1.0.0 · Open-source under MIT License
+          </span>
+        }
+        size="lg"
+        placement="sheet"
+        bodyClassName="flex flex-col gap-gutter-md"
+        footer={
+          <div className="flex justify-end">
+            <Button variant="primary" size="sm" onClick={() => setAboutOpen(false)}>
+              Close
+            </Button>
+          </div>
+        }
+      >
+        <p className="font-body text-body-sm text-light-on-surface leading-relaxed">
+          A deterministic 3-way payment reconciliation workbench comparing
+          Internal Ledgers, Payment Processor reports, and Bank Statements.
+          All file parsing, matching, and audit logs run locally in your
+          browser. Optional Gemini BYOK API keys stay strictly in
+          sessionStorage or localStorage.
+        </p>
 
-            <div className="p-gutter-lg overflow-y-auto flex flex-col gap-gutter-md">
-              <p className="font-body text-body-sm text-light-on-surface leading-relaxed">
-                A deterministic 3-way payment reconciliation workbench comparing
-                Internal Ledgers, Payment Processor reports, and Bank Statements.
-                All file parsing, matching, and audit logs run locally in your
-                browser. Optional Gemini BYOK API keys stay strictly in
-                sessionStorage or localStorage.
-              </p>
-
-              <div className="rounded bg-light-surface-container-low border border-light-outline-variant p-gutter-md flex flex-col gap-gutter-xs">
-                <span className="font-label text-label-sm text-light-on-surface-variant">
-                  Maintainer
-                </span>
-                <span className="font-title text-title-md text-light-on-surface">
-                  Micheal Ataklt
-                </span>
-                <div className="flex flex-col gap-1 font-body text-body-sm pt-1">
-                  <a
-                    href="mailto:matakltm.code@gmail.com"
-                    className="inline-flex items-center gap-1.5 text-light-primary hover:underline"
-                  >
-                    <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                      mail
-                    </span>
-                    matakltm.code@gmail.com
-                  </a>
-                  <a
-                    href="tel:0913833334"
-                    className="inline-flex items-center gap-1.5 text-light-on-surface-variant hover:text-light-primary hover:underline tabular-nums"
-                  >
-                    <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                      call
-                    </span>
-                    0913833334
-                  </a>
-                  <a
-                    href="https://github.com/matakltm-code/reconauditor-ai"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 text-light-primary hover:underline"
-                  >
-                    <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                      code
-                    </span>
-                    github.com/matakltm-code/reconauditor-ai
-                  </a>
-                </div>
-              </div>
-            </div>
-
-            <footer className="px-gutter-lg py-gutter-md border-t border-light-outline-variant flex justify-end">
-              <button
-                type="button"
-                onClick={() => setAboutOpen(false)}
-                className="px-gutter-lg py-gutter-xs rounded-sm bg-light-primary text-light-on-primary font-label text-label-md"
-              >
-                Close
-              </button>
-            </footer>
+        <div className="rounded bg-light-surface-container-low border border-light-outline-variant p-gutter-md flex flex-col gap-gutter-xs">
+          <span className="font-label text-label-sm text-light-on-surface-variant">
+            Maintainer
+          </span>
+          <span className="font-title text-title-md text-light-on-surface">
+            Micheal Ataklt
+          </span>
+          <div className="flex flex-col gap-1 font-body text-body-sm pt-1">
+            <a
+              href="mailto:matakltm.code@gmail.com"
+              className="inline-flex items-center gap-1.5 text-light-primary hover:underline"
+            >
+              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                mail
+              </span>
+              matakltm.code@gmail.com
+            </a>
+            <a
+              href="tel:0913833334"
+              className="inline-flex items-center gap-1.5 text-light-on-surface-variant hover:text-light-primary hover:underline tabular-nums"
+            >
+              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                call
+              </span>
+              0913833334
+            </a>
+            <a
+              href="https://github.com/matakltm-code/reconauditor-ai"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 text-light-primary hover:underline"
+            >
+              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                code
+              </span>
+              github.com/matakltm-code/reconauditor-ai
+            </a>
           </div>
         </div>
-      )}
+      </Modal>
+
       {/* Confirm Clear API Key Modal */}
-      {confirmClearOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="clear-key-modal-title"
-          className="fixed inset-0 z-50 flex items-center justify-center p-gutter-lg bg-slate-900/50 backdrop-blur-[2px]"
-          onClick={() => setConfirmClearOpen(false)}
-        >
-          <div
-            className="w-full max-w-sm bg-light-surface border border-light-outline-variant rounded-lg shadow-xl p-gutter-lg flex flex-col gap-gutter-md"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex flex-col gap-gutter-xs">
-              <h2
-                id="clear-key-modal-title"
-                className="font-headline text-title-lg text-light-on-surface"
-              >
-                Clear Gemini API Key?
-              </h2>
-              <p className="font-body text-body-sm text-light-on-surface-variant leading-relaxed">
-                This will remove the key from your input field and browser
-                storage, and switch back to Demo Mode.
-              </p>
-            </div>
-            <div className="flex items-center justify-end gap-gutter-sm pt-gutter-xs">
-              <button
-                type="button"
-                onClick={() => setConfirmClearOpen(false)}
-                className="px-gutter-lg py-gutter-xs rounded-sm bg-light-surface text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container-low font-label text-label-md"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmClear}
-                className="px-gutter-lg py-gutter-xs rounded-sm bg-light-error text-light-on-error border border-light-error hover:bg-light-on-error-container font-label text-label-md"
-              >
-                Confirm
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ConfirmDialog
+        open={confirmClearOpen}
+        tone="danger"
+        icon="key_off"
+        title="Clear Gemini API Key?"
+        description="This will remove the key from your input field and browser storage, and switch back to Demo Mode."
+        confirmLabel="Confirm Clear"
+        cancelLabel="Cancel"
+        onCancel={() => setConfirmClearOpen(false)}
+        onConfirm={handleConfirmClear}
+      />
+
+      {/* Confirm Reset Sample Dataset Modal */}
+      <ConfirmDialog
+        open={confirmReset}
+        tone="danger"
+        icon="restart_alt"
+        title="Reset Sample Dataset?"
+        description="This will restore the default Q4 2026 audit batches and permanently clear all custom uploaded batches, resolution notes, and activity log entries."
+        details="Your saved Gemini API key and storage mode preference will remain untouched."
+        confirmLabel="Confirm Reset"
+        cancelLabel="Cancel"
+        onCancel={() => setConfirmReset(false)}
+        onConfirm={() => {
+          setConfirmReset(false);
+          onResetSampleData();
+        }}
+      />
     </main>
   );
 }

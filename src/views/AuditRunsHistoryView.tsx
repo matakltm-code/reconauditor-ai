@@ -2,6 +2,13 @@ import { useMemo, useState } from 'react';
 import type { AuditBatch, BatchStatus, CurrencyCode } from '../types';
 import { formatMoney, formatRulesSummary } from '../lib/formatters';
 import { BatchStatusPill, StatusPill } from '../components/StatusPill';
+import {
+  Button,
+  Card,
+  EmptyState,
+  PageHeader,
+  SegmentedTabs,
+} from '../components/ui';
 
 interface AuditRunsHistoryViewProps {
   batches: AuditBatch[];
@@ -96,51 +103,32 @@ export function AuditRunsHistoryView({
   return (
     <main className="flex-1 max-w-7xl w-full mx-auto px-gutter-lg sm:px-gutter-xl py-section flex flex-col gap-gutter-xl">
       {/* Page Header */}
-      <section className="flex flex-col md:flex-row md:items-center md:justify-between gap-gutter-lg">
-        <div className="flex flex-col gap-gutter-xs">
-          <h1 className="font-headline text-headline-lg text-light-on-surface text-balance">
-            Audit Runs &amp; Reconciliation History
-          </h1>
-          <p className="font-body text-body-md text-light-on-surface-variant text-pretty max-w-prose">
-            Client-side 3-way settlement verification across Internal Ledger,
-            Payment Processors, and Bank Statements.
-          </p>
-        </div>
-        <div className="grid grid-cols-2 sm:flex sm:flex-nowrap items-center gap-gutter-sm sm:gap-gutter-md w-full md:w-auto shrink-0">
-          <button
-            type="button"
-            onClick={onStartNewAudit}
-            className="min-w-0 inline-flex items-center justify-center gap-1.5 sm:gap-gutter-sm px-gutter-sm sm:px-gutter-lg py-gutter-sm rounded-sm bg-light-surface text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container-low transition-colors duration-120 ease-out whitespace-nowrap"
-          >
-            <span
-              className="material-symbols-outlined text-[18px] sm:text-title-md shrink-0"
-              aria-hidden="true"
+      <PageHeader
+        title="Audit Runs & Reconciliation History"
+        description="Client-side 3-way settlement verification across Internal Ledger, Payment Processors, and Bank Statements."
+        actions={
+          <div className="grid grid-cols-2 sm:flex sm:flex-nowrap items-center gap-gutter-sm sm:gap-gutter-md w-full md:w-auto shrink-0">
+            <Button
+              variant="secondary"
+              icon="upload_file"
+              onClick={onStartNewAudit}
+              className="min-w-0 px-gutter-sm sm:px-gutter-lg"
             >
-              upload_file
-            </span>
-            <span className="font-label text-[13px] sm:text-label-lg truncate">
               <span className="sm:hidden">Upload Files</span>
               <span className="hidden sm:inline">Upload Source Files</span>
-            </span>
-          </button>
-          <button
-            type="button"
-            onClick={onStartNewAudit}
-            className="min-w-0 inline-flex items-center justify-center gap-1.5 sm:gap-gutter-sm px-gutter-sm sm:px-gutter-lg py-gutter-sm rounded-sm bg-light-primary text-light-on-primary border border-light-primary hover:bg-light-on-primary-container transition-colors duration-120 ease-out whitespace-nowrap"
-          >
-            <span
-              className="material-symbols-outlined text-[18px] sm:text-title-md shrink-0"
-              aria-hidden="true"
+            </Button>
+            <Button
+              variant="primary"
+              icon="add"
+              onClick={onStartNewAudit}
+              className="min-w-0 px-gutter-sm sm:px-gutter-lg"
             >
-              add
-            </span>
-            <span className="font-label text-[13px] sm:text-label-lg truncate">
               <span className="sm:hidden">New Audit</span>
               <span className="hidden sm:inline">New 3-Way Audit</span>
-            </span>
-          </button>
-        </div>
-      </section>
+            </Button>
+          </div>
+        }
+      />
 
       {/* 3 KPI Cards */}
       <section
@@ -232,31 +220,12 @@ export function AuditRunsHistoryView({
             />
           </label>
 
-          <div
-            role="tablist"
-            aria-label="Audit status filter"
-            className="flex flex-nowrap items-center gap-gutter-xs p-gutter-xs bg-light-surface-container rounded border border-light-outline-variant overflow-x-auto no-scrollbar max-w-full"
-          >
-            {tabs.map((tab) => {
-              const active = statusFilter === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => setStatusFilter(tab.id)}
-                  className={`px-gutter-md py-gutter-xs rounded-sm font-label text-label-md transition-colors duration-120 ease-out whitespace-nowrap shrink-0 ${
-                    active
-                      ? 'bg-light-surface text-light-on-surface shadow-xs'
-                      : 'text-light-on-surface-variant hover:text-light-on-surface'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              );
-            })}
-          </div>
+          <SegmentedTabs
+            ariaLabel="Audit status filter"
+            tabs={tabs}
+            value={statusFilter}
+            onChange={setStatusFilter}
+          />
         </div>
 
         <div className="flex items-center gap-gutter-sm shrink-0">
@@ -282,27 +251,23 @@ export function AuditRunsHistoryView({
       {/* Audit Run Cards List */}
       <section aria-label="Audit run batches" className="flex flex-col gap-gutter-lg">
         {filteredBatches.length === 0 ? (
-          <div className="bg-light-surface border border-light-outline-variant rounded-lg p-gutter-xl text-center flex flex-col items-center gap-gutter-sm">
-            <span
-              className="material-symbols-outlined text-headline-lg text-light-outline"
-              aria-hidden="true"
-            >
-              search_off
-            </span>
-            <p className="font-title text-title-md text-light-on-surface">
-              No audit batches match your current filter.
-            </p>
-            <button
-              type="button"
-              onClick={() => {
-                setSearch('');
-                setStatusFilter('all');
-              }}
-              className="font-label text-label-md text-light-primary hover:underline"
-            >
-              Reset filters
-            </button>
-          </div>
+          <Card>
+            <EmptyState
+              icon="search_off"
+              title="No audit batches match your current filter."
+              action={
+                <Button
+                  variant="link"
+                  onClick={() => {
+                    setSearch('');
+                    setStatusFilter('all');
+                  }}
+                >
+                  Reset filters
+                </Button>
+              }
+            />
+          </Card>
         ) : (
           filteredBatches.map((batch) => {
             const openCount = batch.exceptions.filter(
@@ -446,17 +411,13 @@ export function AuditRunsHistoryView({
                   <span className="font-body text-body-sm text-light-on-surface-variant tabular-nums">
                     {formatRulesSummary(batch.rules, currency)}
                   </span>
-                  <button
-                    type="button"
+                  <Button
+                    variant={isPrimaryCta ? 'primary' : 'secondary'}
                     onClick={() => onViewBatch(batch.id)}
-                    className={`w-full sm:w-auto inline-flex items-center justify-center gap-gutter-xs px-gutter-lg py-gutter-sm rounded-sm border transition-colors duration-120 ease-out font-label text-label-lg ${
-                      isPrimaryCta
-                        ? 'bg-light-primary text-light-on-primary border-light-primary hover:bg-light-on-primary-container'
-                        : 'bg-light-surface text-light-on-surface border-light-outline-variant hover:bg-light-surface-container-low'
-                    }`}
+                    className="w-full sm:w-auto"
                   >
                     View Audit Results
-                  </button>
+                  </Button>
                 </footer>
               </article>
             );

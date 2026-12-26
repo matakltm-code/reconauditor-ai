@@ -1,4 +1,4 @@
-import { useEffect, useState, type ChangeEvent, type DragEvent } from 'react';
+import { useState, type ChangeEvent, type DragEvent } from 'react';
 import {
   CANONICAL_FIELD_LABELS,
   type AuditBatch,
@@ -32,6 +32,13 @@ import {
 import { suggestColumnMappings } from '../lib/geminiClient';
 import { downloadCsv, formatFileSize } from '../lib/formatters';
 import { StatusPill } from '../components/StatusPill';
+import {
+  Button,
+  ConfirmDialog,
+  EmptyState,
+  Modal,
+  PageHeader,
+} from '../components/ui';
 
 interface NewAuditWizardViewProps {
   settings: WorkspaceSettings;
@@ -227,15 +234,8 @@ export function NewAuditWizardView({
     message: string;
     lines: string[];
   } | null>(null);
-
-  useEffect(() => {
-    if (!previewModal) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setPreviewModal(null);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [previewModal]);
+  const [confirmClearOpen, setConfirmClearOpen] = useState(false);
+  const [confirmLoadSampleOpen, setConfirmLoadSampleOpen] = useState(false);
 
   const loadedList = (
     [datasets.ledger, datasets.processor, datasets.bank] as Array<CsvDataset | null>
@@ -261,7 +261,10 @@ export function NewAuditWizardView({
     setMappings(inferCanonicalMappings(present));
   };
 
-  const handleLoadSample = () => {
+  const hasCustomData =
+    loadedList.some((d) => !d.isSample) || mappings.some((m) => m.overridden);
+
+  const performLoadSample = () => {
     const samples = createSampleDatasets();
     setDatasets(samples);
     setSlotFeedback({
@@ -283,6 +286,14 @@ export function NewAuditWizardView({
       'info'
     );
     onNotify('success', 'Sample dataset ready for schema review and audit.');
+  };
+
+  const handleLoadSample = () => {
+    if (hasCustomData) {
+      setConfirmLoadSampleOpen(true);
+      return;
+    }
+    performLoadSample();
   };
 
   const handleUseSampleForSlot = (source: ReconciliationSource) => {
@@ -617,51 +628,32 @@ export function NewAuditWizardView({
   return (
     <main className="flex-1 max-w-7xl w-full mx-auto px-gutter-lg sm:px-gutter-xl py-section flex flex-col gap-gutter-xl">
       {/* Header */}
-      <section className="flex flex-col md:flex-row md:items-center md:justify-between gap-gutter-lg">
-        <div className="flex flex-col gap-gutter-xs">
-          <h1 className="font-headline text-headline-lg text-light-on-surface text-balance">
-            New 3-Way Audit &amp; Column Mapping Wizard
-          </h1>
-          <p className="font-body text-body-md text-light-on-surface-variant text-pretty max-w-prose">
-            Upload spreadsheets, PDFs, Word docs, text files, or scanned statement
-            images, normalize columns, and run deterministic 3-way matching.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-gutter-sm shrink-0">
-          {loadedList.length > 0 && (
-            <button
-              type="button"
-              onClick={handleClearSample}
-              className="flex-1 sm:flex-none inline-flex items-center justify-center gap-gutter-xs px-gutter-md py-gutter-sm rounded-sm bg-light-surface text-status-danger border border-light-outline-variant hover:bg-status-danger-container transition-colors duration-120 ease-out"
-            >
-              <span
-                className="material-symbols-outlined text-title-md"
-                aria-hidden="true"
+      <PageHeader
+        title="New 3-Way Audit & Column Mapping Wizard"
+        description="Upload spreadsheets, PDFs, Word docs, text files, or scanned statement images, normalize columns, and run deterministic 3-way matching."
+        actions={
+          <>
+            {loadedList.length > 0 && (
+              <Button
+                variant="ghostDanger"
+                icon="delete_sweep"
+                onClick={() => setConfirmClearOpen(true)}
+                className="flex-1 sm:flex-none"
               >
-                delete_sweep
-              </span>
-              <span className="font-label text-label-lg whitespace-nowrap">
                 Reset / Clear Sample
-              </span>
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={handleLoadSample}
-            className="flex-1 sm:flex-none inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-gutter-sm rounded-sm bg-light-surface text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container-low transition-colors duration-120 ease-out"
-          >
-            <span
-              className="material-symbols-outlined text-title-md"
-              aria-hidden="true"
+              </Button>
+            )}
+            <Button
+              variant="secondary"
+              icon="dataset"
+              onClick={handleLoadSample}
+              className="flex-1 sm:flex-none"
             >
-              dataset
-            </span>
-            <span className="font-label text-label-lg whitespace-nowrap">
               Load Sample Dataset
-            </span>
-          </button>
-        </div>
-      </section>
+            </Button>
+          </>
+        }
+      />
 
       {/* Browser-Only Privacy Notice */}
       <aside
@@ -1080,21 +1072,11 @@ export function NewAuditWizardView({
         </header>
 
         {displayedMappings.length === 0 ? (
-          <div className="p-gutter-xl text-center flex flex-col items-center gap-gutter-sm">
-            <span
-              className="material-symbols-outlined text-headline-lg text-light-outline"
-              aria-hidden="true"
-            >
-              table_rows
-            </span>
-            <p className="font-title text-title-md text-light-on-surface">
-              No source headers loaded yet
-            </p>
-            <p className="font-body text-body-sm text-light-on-surface-variant">
-              Upload spreadsheets, documents, or statement images above, or click
-              Load Sample Dataset.
-            </p>
-          </div>
+          <EmptyState
+            icon="table_rows"
+            title="No source headers loaded yet"
+            description="Upload spreadsheets, documents, or statement images above, or click Load Sample Dataset."
+          />
         ) : (
           <>
             {/* Compact collapsible groups by source on mobile (<640px) */}
@@ -1499,93 +1481,109 @@ export function NewAuditWizardView({
               ? `Ready to audit ${datasets.ledger!.rows.length.toLocaleString()} ledger rows against ${datasets.processor!.rows.length.toLocaleString()} processor rows & ${datasets.bank!.rows.length.toLocaleString()} bank batches.`
               : 'Upload all 3 sources or click Load Sample Dataset to run.'}
           </span>
-          <button
-            type="button"
-            disabled={!allLoaded || running}
+          <Button
+            variant="primary"
+            size="lg"
+            icon="play_arrow"
+            loading={running}
+            disabled={!allLoaded}
             onClick={handleRunAudit}
-            className="w-full sm:w-auto inline-flex items-center justify-center gap-gutter-sm px-gutter-xl py-gutter-sm rounded-sm bg-light-primary text-light-on-primary border border-light-primary hover:bg-light-on-primary-container transition-colors duration-120 ease-out disabled:opacity-50"
+            className="w-full sm:w-auto"
           >
-            <span
-              className="material-symbols-outlined text-title-md"
-              aria-hidden="true"
-            >
-              {running ? 'progress_activity' : 'play_arrow'}
-            </span>
-            <span className="font-label text-label-lg">
-              {running ? 'Running Audit...' : 'Run 3-Way Audit'}
-            </span>
-          </button>
+            {running ? 'Running Audit...' : 'Run 3-Way Audit'}
+          </Button>
         </footer>
       </section>
 
       {/* Manual Extracted Text Preview Modal */}
-      {previewModal && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="preview-modal-title"
-          className="fixed inset-0 z-50 flex items-center justify-center p-gutter-lg bg-slate-900/50 backdrop-blur-[2px]"
-          onClick={() => setPreviewModal(null)}
-        >
-          <div
-            className="w-full max-w-2xl bg-light-surface border border-light-outline-variant rounded-lg shadow-xl overflow-hidden flex flex-col max-h-[80vh]"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <header className="px-gutter-lg py-gutter-md border-b border-light-outline-variant flex items-start justify-between gap-gutter-md">
-              <div className="min-w-0">
-                <h2
-                  id="preview-modal-title"
-                  className="font-title text-title-lg text-light-on-surface truncate"
-                >
-                  {previewModal.fileName} ({previewModal.format})
-                </h2>
-                <p className="font-body text-body-sm text-light-on-surface-variant">
-                  {previewModal.message}
-                </p>
-              </div>
-              <button
-                type="button"
-                aria-label="Close preview"
-                onClick={() => setPreviewModal(null)}
-                className="p-1 rounded text-light-on-surface-variant hover:bg-light-surface-container-low shrink-0"
-              >
-                <span className="material-symbols-outlined" aria-hidden="true">
-                  close
-                </span>
-              </button>
-            </header>
-            <div className="p-gutter-lg overflow-y-auto bg-light-surface-container-low flex-1">
-              <pre className="font-mono text-[12px] leading-relaxed text-light-on-surface whitespace-pre-wrap break-words">
-                {previewModal.lines.join('\n')}
-              </pre>
-            </div>
-            <footer className="px-gutter-lg py-gutter-md border-t border-light-outline-variant flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-gutter-sm">
+      <Modal
+        open={Boolean(previewModal)}
+        onClose={() => setPreviewModal(null)}
+        title={previewModal ? `${previewModal.fileName} (${previewModal.format})` : undefined}
+        titleId="preview-modal-title"
+        subtitle={
+          previewModal && (
+            <span className="font-body text-body-sm text-light-on-surface-variant">
+              {previewModal.message}
+            </span>
+          )
+        }
+        size="2xl"
+        bodyClassName="bg-light-surface-container-low"
+        footer={
+          previewModal && (
+            <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-gutter-sm">
               <span className="font-body text-[12px] text-light-on-surface-variant">
                 Preview snippet stays in browser memory only.
               </span>
               <div className="flex items-center gap-gutter-sm">
-                <button
-                  type="button"
+                <Button
+                  variant="primary"
+                  size="sm"
                   onClick={() => {
                     handleUseSampleForSlot(previewModal.source);
                     setPreviewModal(null);
                   }}
-                  className="px-gutter-md py-gutter-xs rounded-sm bg-light-primary text-light-on-primary font-label text-label-md"
                 >
                   Use Sample Source
-                </button>
-                <button
-                  type="button"
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
                   onClick={() => setPreviewModal(null)}
-                  className="px-gutter-md py-gutter-xs rounded-sm bg-light-surface text-light-on-surface border border-light-outline-variant font-label text-label-md"
                 >
                   Close
-                </button>
+                </Button>
               </div>
-            </footer>
-          </div>
-        </div>
-      )}
+            </div>
+          )
+        }
+      >
+        {previewModal && (
+          <pre className="font-mono text-[12px] leading-relaxed text-light-on-surface whitespace-pre-wrap break-words">
+            {previewModal.lines.join('\n')}
+          </pre>
+        )}
+      </Modal>
+
+      {/* Confirm Clear Loaded Sources */}
+      <ConfirmDialog
+        open={confirmClearOpen}
+        tone="danger"
+        icon="delete_sweep"
+        title="Clear All Loaded Sources?"
+        description={`This will remove ${loadedList.length} loaded source ${
+          loadedList.length === 1 ? 'file' : 'files'
+        } and reset any column mapping overrides in this wizard.`}
+        details={
+          hasCustomData
+            ? 'You have uploaded custom files or manual column overrides that will be lost.'
+            : undefined
+        }
+        confirmLabel="Clear Sources"
+        cancelLabel="Cancel"
+        onCancel={() => setConfirmClearOpen(false)}
+        onConfirm={() => {
+          setConfirmClearOpen(false);
+          handleClearSample();
+        }}
+      />
+
+      {/* Confirm Replace Custom Uploads with Sample Dataset */}
+      <ConfirmDialog
+        open={confirmLoadSampleOpen}
+        tone="warning"
+        icon="dataset"
+        title="Replace Current Files with Sample Dataset?"
+        description="Loading the sample dataset will replace your currently uploaded source files and discard any manual column mapping overrides."
+        confirmLabel="Replace Files"
+        cancelLabel="Keep Mine"
+        onCancel={() => setConfirmLoadSampleOpen(false)}
+        onConfirm={() => {
+          setConfirmLoadSampleOpen(false);
+          performLoadSample();
+        }}
+      />
     </main>
   );
 }

@@ -15,6 +15,12 @@ import {
   ExceptionCategoryPill,
   StatusPill,
 } from '../components/StatusPill';
+import {
+  Button,
+  EmptyState,
+  PageHeader,
+  SegmentedTabs,
+} from '../components/ui';
 
 interface ReconciliationDashboardViewProps {
   batches: AuditBatch[];
@@ -155,9 +161,10 @@ export function ReconciliationDashboardView({
   return (
     <main className="flex-1 max-w-7xl w-full mx-auto px-gutter-lg sm:px-gutter-xl py-section flex flex-col gap-gutter-xl">
       {/* Active Batch Header */}
-      <section className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-gutter-lg">
-        <div className="flex flex-col gap-gutter-xs">
-          <div className="flex flex-wrap items-center gap-gutter-sm">
+      <PageHeader
+        title="Reconciliation Dashboard & Audit Results"
+        leading={
+          <>
             <button
               type="button"
               onClick={onBackToHistory}
@@ -175,72 +182,55 @@ export function ReconciliationDashboardView({
               {activeBatch.id}
             </span>
             <BatchStatusPill status={activeBatch.status} />
+          </>
+        }
+        actions={
+          <div className="flex flex-wrap items-center gap-gutter-sm w-full lg:w-auto">
+            <select
+              aria-label="Select audit period"
+              value={activeBatch.id}
+              onChange={(e) => {
+                setFilter('all');
+                onSelectBatch(e.target.value);
+              }}
+              className="w-full sm:w-auto rounded-sm border border-light-outline-variant bg-light-surface px-gutter-md py-gutter-sm font-body text-body-sm text-light-on-surface focus:border-light-primary focus:outline-none focus:ring-1 focus:ring-light-primary"
+            >
+              {batches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.id} ({b.periodLabel})
+                </option>
+              ))}
+            </select>
+
+            <Button
+              variant="secondary"
+              icon="download"
+              onClick={handleExportCsv}
+              className="flex-1 sm:flex-none"
+            >
+              Export CSV
+            </Button>
+
+            <Button
+              variant="secondary"
+              icon="picture_as_pdf"
+              onClick={handlePrintPdf}
+              className="flex-1 sm:flex-none"
+            >
+              PDF Report
+            </Button>
+
+            <Button
+              variant="primary"
+              icon="refresh"
+              onClick={onRerunAudit}
+              className="w-full sm:w-auto"
+            >
+              Re-run Audit
+            </Button>
           </div>
-          <h1 className="font-headline text-headline-lg text-light-on-surface">
-            Reconciliation Dashboard &amp; Audit Results
-          </h1>
-        </div>
-
-        <div className="no-print flex flex-wrap items-center gap-gutter-sm w-full lg:w-auto shrink-0">
-          <select
-            aria-label="Select audit period"
-            value={activeBatch.id}
-            onChange={(e) => {
-              setFilter('all');
-              onSelectBatch(e.target.value);
-            }}
-            className="w-full sm:w-auto rounded-sm border border-light-outline-variant bg-light-surface px-gutter-md py-gutter-sm font-body text-body-sm text-light-on-surface focus:border-light-primary focus:outline-none focus:ring-1 focus:ring-light-primary"
-          >
-            {batches.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.id} ({b.periodLabel})
-              </option>
-            ))}
-          </select>
-
-          <button
-            type="button"
-            onClick={handleExportCsv}
-            className="flex-1 sm:flex-none inline-flex items-center justify-center gap-gutter-xs px-gutter-md py-gutter-sm rounded-sm bg-light-surface text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container-low transition-colors duration-120 ease-out whitespace-nowrap"
-          >
-            <span
-              className="material-symbols-outlined text-title-md"
-              aria-hidden="true"
-            >
-              download
-            </span>
-            <span className="font-label text-label-lg">Export CSV</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handlePrintPdf}
-            className="flex-1 sm:flex-none inline-flex items-center justify-center gap-gutter-xs px-gutter-md py-gutter-sm rounded-sm bg-light-surface text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container-low transition-colors duration-120 ease-out whitespace-nowrap"
-          >
-            <span
-              className="material-symbols-outlined text-title-md"
-              aria-hidden="true"
-            >
-              picture_as_pdf
-            </span>
-            <span className="font-label text-label-lg">PDF Report</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={onRerunAudit}
-            className="w-full sm:w-auto inline-flex items-center justify-center gap-gutter-xs px-gutter-lg py-gutter-sm rounded-sm bg-light-primary text-light-on-primary border border-light-primary hover:bg-light-on-primary-container transition-colors duration-120 ease-out whitespace-nowrap"
-          >
-            <span
-              className="material-symbols-outlined text-title-md"
-              aria-hidden="true"
-            >
-              refresh
-            </span>
-            <span className="font-label text-label-lg">Re-run Audit</span>
-          </button>
-        </div>
-      </section>
+        }
+      />
 
       {/* 4 KPI Cards */}
       <section
@@ -359,54 +349,28 @@ export function ReconciliationDashboardView({
             <h2 className="font-title text-title-lg text-light-on-surface">
               Exceptions &amp; Anomalies
             </h2>
-            <div
-              role="tablist"
-              aria-label="Exception category filter"
-              className="no-print flex flex-nowrap overflow-x-auto no-scrollbar max-w-full items-center gap-gutter-xs p-gutter-xs bg-light-surface-container rounded border border-light-outline-variant"
-            >
-              {[
-                { id: 'all' as const, label: `All (${counts.all})` },
-                { id: 'unmatched' as const, label: `Unmatched (${counts.unmatched})` },
-                { id: 'fee' as const, label: `Fee Anomalies (${counts.fee})` },
-                {
-                  id: 'pending' as const,
-                  label: `Pending Bank Batch (${counts.pending})`,
-                },
-              ].map((tab) => {
-                const active = filter === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    onClick={() => setFilter(tab.id)}
-                    className={`px-gutter-sm py-gutter-xs rounded-sm font-label text-label-sm whitespace-nowrap shrink-0 transition-colors duration-120 ease-out ${
-                      active
-                        ? 'bg-light-surface text-light-on-surface shadow-xs'
-                        : 'text-light-on-surface-variant hover:text-light-on-surface'
-                    }`}
-                  >
-                    {tab.label}
-                  </button>
-                );
-              })}
-            </div>
+            <SegmentedTabs
+              ariaLabel="Exception category filter"
+              size="sm"
+              className="no-print"
+              tabs={[
+                { id: 'all', label: 'All', count: counts.all },
+                { id: 'unmatched', label: 'Unmatched', count: counts.unmatched },
+                { id: 'fee', label: 'Fee Anomalies', count: counts.fee },
+                { id: 'pending', label: 'Pending Bank Batch', count: counts.pending },
+              ]}
+              value={filter}
+              onChange={setFilter}
+            />
           </header>
 
           <div className="overflow-x-auto">
             {filteredExceptions.length === 0 ? (
-              <div className="p-gutter-xl text-center flex flex-col items-center gap-gutter-sm">
-                <span
-                  className="material-symbols-outlined text-headline-lg text-status-success"
-                  aria-hidden="true"
-                >
-                  verified
-                </span>
-                <p className="font-title text-title-md text-light-on-surface">
-                  No exceptions in this filter category.
-                </p>
-              </div>
+              <EmptyState
+                icon="verified"
+                iconTone="success"
+                title="No exceptions in this filter category."
+              />
             ) : (
               <table className="w-full min-w-[560px] text-left border-collapse">
                 <thead className="bg-light-surface-container-low border-b border-light-outline-variant">
@@ -616,30 +580,25 @@ export function ReconciliationDashboardView({
           </div>
 
           <div className="no-print flex flex-col gap-gutter-sm">
-            <button
-              type="button"
-              disabled={refreshingAi}
+            <Button
+              variant="secondary"
+              size="sm"
+              icon="auto_awesome"
+              loading={refreshingAi}
+              fullWidth
               onClick={handleRefreshAi}
-              className="w-full inline-flex items-center justify-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-sm bg-light-surface text-light-primary border border-light-outline-variant hover:bg-light-primary-container transition-colors duration-120 ease-out font-label text-label-md disabled:opacity-60"
+              className="text-light-primary hover:bg-light-primary-container"
             >
-              <span
-                className="material-symbols-outlined text-title-md"
-                aria-hidden="true"
-              >
-                {refreshingAi ? 'progress_activity' : 'auto_awesome'}
-              </span>
-              <span>
-                {refreshingAi ? 'Generating Summary...' : 'Generate AI Summary'}
-              </span>
-            </button>
+              {refreshingAi ? 'Generating Summary...' : 'Generate AI Summary'}
+            </Button>
 
-            <button
-              type="button"
+            <Button
+              variant="primary"
+              fullWidth
               onClick={() => onOpenQueue(activeBatch.id)}
-              className="w-full inline-flex items-center justify-center gap-gutter-xs px-gutter-lg py-gutter-sm rounded-sm bg-light-primary text-light-on-primary border border-light-primary hover:bg-light-on-primary-container transition-colors duration-120 ease-out font-label text-label-lg"
             >
               Open Resolution Queue ({openExceptionsCount})
-            </button>
+            </Button>
           </div>
         </aside>
       </section>

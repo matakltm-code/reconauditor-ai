@@ -105,16 +105,34 @@ export function readWorkspaceSettings(): WorkspaceSettings {
   try {
     const raw = window.localStorage.getItem(KEYS.settings);
     const demoOverride = window.localStorage.getItem(KEYS.demoMode);
+    const migrated = window.localStorage.getItem('recon_storage_mode_v2');
+    const hasSessionKey = Boolean(
+      window.sessionStorage.getItem(KEYS.geminiKey)?.trim()
+    );
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<WorkspaceSettings>;
+      let storageMode: StorageMode =
+        parsed.storageMode === 'session' || parsed.storageMode === 'local'
+          ? parsed.storageMode
+          : DEFAULT_SETTINGS.storageMode;
+      if (!migrated) {
+        if (!hasSessionKey) {
+          storageMode = 'local';
+        }
+        window.localStorage.setItem('recon_storage_mode_v2', '1');
+      }
       return {
         ...DEFAULT_SETTINGS,
         ...parsed,
+        storageMode,
         demoMode:
           typeof parsed.demoMode === 'boolean'
             ? parsed.demoMode
             : demoOverride !== 'false',
       };
+    }
+    if (!migrated) {
+      window.localStorage.setItem('recon_storage_mode_v2', '1');
     }
   } catch {
     // Fallback to defaults

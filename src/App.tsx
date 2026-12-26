@@ -24,7 +24,7 @@ import { createInitialBatches, createInitialLogs } from './lib/sampleData';
 import { maskApiKey, nowUtcTimestamp } from './lib/formatters';
 import { MobileBottomNav, TopNav } from './components/TopNav';
 import { Footer } from './components/Footer';
-import { ToastBanner, type ToastMessage } from './components/Toast';
+import { ToastBanner, type ToastMessage, type ToastTone } from './components/Toast';
 import { AuditRunsHistoryView } from './views/AuditRunsHistoryView';
 import { NewAuditWizardView } from './views/NewAuditWizardView';
 import { ReconciliationDashboardView } from './views/ReconciliationDashboardView';
@@ -97,10 +97,16 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'auto' });
   }, []);
 
+  useEffect(() => {
+    return () => {
+      if (toastTimer.current) window.clearTimeout(toastTimer.current);
+    };
+  }, []);
+
   const notify = useCallback(
-    (tone: 'success' | 'info' | 'warning' | 'danger', text: string) => {
+    (tone: ToastTone, text: string, title?: string) => {
       const id = toastCounter.current++;
-      setToast({ id, tone, text });
+      setToast({ id, tone, text, title });
       if (toastTimer.current) window.clearTimeout(toastTimer.current);
       toastTimer.current = window.setTimeout(() => {
         setToast((cur) => (cur?.id === id ? null : cur));

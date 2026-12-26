@@ -1,7 +1,15 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { AuditLogEvent, LogSeverity } from '../types';
 import { downloadCsv } from '../lib/formatters';
 import { LogSeverityPill } from '../components/StatusPill';
+import {
+  Button,
+  Card,
+  EmptyState,
+  Modal,
+  PageHeader,
+  SegmentedTabs,
+} from '../components/ui';
 
 interface AuditLogsViewProps {
   logs: AuditLogEvent[];
@@ -23,15 +31,6 @@ export function AuditLogsView({
   const [filter, setFilter] = useState<SevFilter>('all');
   const [search, setSearch] = useState('');
   const [selectedLog, setSelectedLog] = useState<AuditLogEvent | null>(null);
-
-  useEffect(() => {
-    if (!selectedLog) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setSelectedLog(null);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [selectedLog]);
 
   const filteredLogs = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -86,65 +85,35 @@ export function AuditLogsView({
   return (
     <main className="flex-1 max-w-7xl w-full mx-auto px-gutter-lg sm:px-gutter-xl py-section flex flex-col gap-gutter-xl">
       {/* Header */}
-      <section className="flex flex-col md:flex-row md:items-center md:justify-between gap-gutter-lg">
-        <div className="flex flex-col gap-gutter-xs">
-          <h1 className="font-headline text-headline-lg text-light-on-surface">
-            Audit Logs &amp; Activity Trail
-          </h1>
-          <p className="font-body text-body-md text-light-on-surface-variant">
-            Immutable browser-local log of reconciliation runs, schema mappings,
-            rule changes, exports, and masked BYOK API key events.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-gutter-sm w-full md:w-auto shrink-0">
-          <button
-            type="button"
+      <PageHeader
+        title="Audit Logs & Activity Trail"
+        description="Immutable browser-local log of reconciliation runs, schema mappings, rule changes, exports, and masked BYOK API key events."
+        actions={
+          <Button
+            variant="secondary"
+            icon="download"
             onClick={handleExport}
-            className="w-full sm:w-auto inline-flex items-center justify-center gap-gutter-xs px-gutter-lg py-gutter-sm rounded-sm bg-light-surface text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container-low transition-colors duration-120 ease-out whitespace-nowrap"
+            className="w-full sm:w-auto"
           >
-            <span
-              className="material-symbols-outlined text-title-md"
-              aria-hidden="true"
-            >
-              download
-            </span>
-            <span className="font-label text-label-lg">Export Logs CSV</span>
-          </button>
-        </div>
-      </section>
+            Export Logs CSV
+          </Button>
+        }
+      />
 
       {/* Filter Bar */}
-      <section
+      <Card
+        padding="md"
         aria-label="Filter audit logs"
-        className="bg-light-surface border border-light-outline-variant rounded-lg p-gutter-md sm:p-gutter-lg flex flex-col lg:flex-row lg:items-center lg:justify-between gap-gutter-md"
+        className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-gutter-md"
       >
         <div className="flex flex-col sm:flex-row sm:items-center gap-gutter-sm sm:gap-gutter-md flex-1 min-w-0">
-          <div
-            role="tablist"
-            aria-label="Log severity filter"
-            className="grid grid-cols-4 sm:inline-flex items-center gap-1 p-1 bg-light-surface-container rounded border border-light-outline-variant w-full sm:w-auto"
-          >
-            {tabs.map((t) => {
-              const active = filter === t.id;
-              return (
-                <button
-                  key={t.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => setFilter(t.id)}
-                  className={`min-w-0 px-1.5 sm:px-gutter-md py-gutter-xs rounded-sm font-label text-[12px] sm:text-label-md whitespace-nowrap transition-colors duration-120 ease-out ${
-                    active
-                      ? 'bg-light-surface text-light-on-surface shadow-xs'
-                      : 'text-light-on-surface-variant hover:text-light-on-surface'
-                  }`}
-                >
-                  <span className="sm:hidden">{t.shortLabel}</span>
-                  <span className="hidden sm:inline">{t.label}</span>
-                </button>
-              );
-            })}
-          </div>
+          <SegmentedTabs
+            ariaLabel="Log severity filter"
+            layout="grid"
+            tabs={tabs}
+            value={filter}
+            onChange={setFilter}
+          />
           <label className="relative flex items-center flex-1 w-full sm:max-w-xs min-w-0">
             <span
               className="material-symbols-outlined text-title-md text-light-on-surface-variant absolute left-3 pointer-events-none"
@@ -164,14 +133,28 @@ export function AuditLogsView({
         <span className="font-body text-body-sm text-light-on-surface-variant tabular-nums shrink-0">
           Showing {filteredLogs.length} of {logs.length} · Tap any event for details
         </span>
-      </section>
+      </Card>
 
       {/* Activity Feed: Compact cards on mobile, wrapped table on sm+ */}
-      <section className="bg-light-surface border border-light-outline-variant rounded-lg overflow-hidden">
+      <Card padding="none" className="overflow-hidden">
         {filteredLogs.length === 0 ? (
-          <div className="px-gutter-lg py-gutter-xl text-center font-body text-body-sm text-light-on-surface-variant">
-            No audit log entries match your filter.
-          </div>
+          <EmptyState
+            icon="search_off"
+            title="No audit log entries match your filter."
+            action={
+              (filter !== 'all' || search.trim()) && (
+                <Button
+                  variant="link"
+                  onClick={() => {
+                    setFilter('all');
+                    setSearch('');
+                  }}
+                >
+                  Reset filters
+                </Button>
+              )
+            }
+          />
         ) : (
           <>
             {/* Mobile compact tappable cards */}
@@ -269,99 +252,81 @@ export function AuditLogsView({
             </div>
           </>
         )}
-      </section>
+      </Card>
 
       {/* Tap-to-Expand Log Detail Drawer / Bottom Sheet */}
-      {selectedLog && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="log-detail-title"
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-gutter-lg bg-slate-900/50 backdrop-blur-[2px]"
-          onClick={() => setSelectedLog(null)}
-        >
-          <div
-            className="w-full sm:max-w-xl bg-light-surface border border-light-outline-variant rounded-t-xl sm:rounded-lg shadow-xl overflow-hidden flex flex-col max-h-[85vh]"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <header className="px-gutter-lg py-gutter-md border-b border-light-outline-variant flex items-start justify-between gap-gutter-md">
-              <div className="min-w-0 flex flex-col gap-1">
-                <div className="flex flex-wrap items-center gap-gutter-xs">
-                  <LogSeverityPill severity={selectedLog.severity} />
-                  <span className="font-mono text-[11px] text-light-on-surface-variant tabular-nums">
-                    {selectedLog.timestampUtc}
-                  </span>
-                </div>
-                <h2
-                  id="log-detail-title"
-                  className="font-title text-title-lg text-light-on-surface break-words"
-                >
-                  {selectedLog.eventType}
-                </h2>
-              </div>
-              <button
-                type="button"
-                aria-label="Close log details"
-                onClick={() => setSelectedLog(null)}
-                className="p-1 rounded text-light-on-surface-variant hover:bg-light-surface-container-low shrink-0"
-              >
-                <span className="material-symbols-outlined" aria-hidden="true">
-                  close
-                </span>
-              </button>
-            </header>
-
-            <div className="p-gutter-lg overflow-y-auto flex flex-col gap-gutter-md">
-              <div className="p-gutter-md rounded bg-light-surface-container-low border border-light-outline-variant">
-                <span className="font-label text-label-sm text-light-on-surface-variant block mb-1">
-                  Event Details
-                </span>
-                <p className="font-body text-body-md text-light-on-surface whitespace-pre-wrap break-words leading-relaxed">
-                  {selectedLog.details}
-                </p>
-              </div>
-              <div className="grid grid-cols-2 gap-gutter-sm text-body-sm">
-                <div className="p-gutter-sm rounded border border-light-outline-variant">
-                  <span className="font-label text-[11px] text-light-on-surface-variant block">
-                    Event ID
-                  </span>
-                  <span className="font-mono text-[12px] text-light-on-surface break-all">
-                    {selectedLog.id}
-                  </span>
-                </div>
-                <div className="p-gutter-sm rounded border border-light-outline-variant">
-                  <span className="font-label text-[11px] text-light-on-surface-variant block">
-                    Scope
-                  </span>
-                  <span className="font-body text-[12px] text-light-on-surface">
-                    Browser-local session
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            <footer className="px-gutter-lg py-gutter-md border-t border-light-outline-variant flex items-center justify-between gap-gutter-sm">
-              <button
-                type="button"
+      <Modal
+        open={Boolean(selectedLog)}
+        onClose={() => setSelectedLog(null)}
+        title={selectedLog?.eventType}
+        titleId="log-detail-title"
+        size="xl"
+        placement="sheet"
+        bodyClassName="flex flex-col gap-gutter-md"
+        subtitle={
+          selectedLog && (
+            <>
+              <LogSeverityPill severity={selectedLog.severity} />
+              <span className="font-mono text-[11px] text-light-on-surface-variant tabular-nums">
+                {selectedLog.timestampUtc}
+              </span>
+            </>
+          )
+        }
+        footer={
+          selectedLog && (
+            <div className="flex items-center justify-between gap-gutter-sm">
+              <Button
+                variant="secondary"
+                size="sm"
+                icon="content_copy"
                 onClick={() => void handleCopyDetail(selectedLog)}
-                className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-sm bg-light-surface text-light-primary border border-light-outline-variant hover:bg-light-primary-container/40 font-label text-label-md"
+                className="text-light-primary hover:bg-light-primary-container/40"
               >
-                <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                  content_copy
-                </span>
-                <span>Copy</span>
-              </button>
-              <button
-                type="button"
+                Copy
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
                 onClick={() => setSelectedLog(null)}
-                className="px-gutter-lg py-gutter-xs rounded-sm bg-light-primary text-light-on-primary font-label text-label-md"
               >
                 Close
-              </button>
-            </footer>
-          </div>
-        </div>
-      )}
+              </Button>
+            </div>
+          )
+        }
+      >
+        {selectedLog && (
+          <>
+            <div className="p-gutter-md rounded bg-light-surface-container-low border border-light-outline-variant">
+              <span className="font-label text-label-sm text-light-on-surface-variant block mb-1">
+                Event Details
+              </span>
+              <p className="font-body text-body-md text-light-on-surface whitespace-pre-wrap break-words leading-relaxed">
+                {selectedLog.details}
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-gutter-sm text-body-sm">
+              <div className="p-gutter-sm rounded border border-light-outline-variant">
+                <span className="font-label text-[11px] text-light-on-surface-variant block">
+                  Event ID
+                </span>
+                <span className="font-mono text-[12px] text-light-on-surface break-all">
+                  {selectedLog.id}
+                </span>
+              </div>
+              <div className="p-gutter-sm rounded border border-light-outline-variant">
+                <span className="font-label text-[11px] text-light-on-surface-variant block">
+                  Scope
+                </span>
+                <span className="font-body text-[12px] text-light-on-surface">
+                  Browser-local session
+                </span>
+              </div>
+            </div>
+          </>
+        )}
+      </Modal>
     </main>
   );
 }
