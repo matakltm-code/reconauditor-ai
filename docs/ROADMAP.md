@@ -2,40 +2,38 @@
 
 ---
 
-# Roadmap & Pending Items
+# Roadmap & Launch Checklist
 
-Completed milestones are recorded in [`CHANGELOG.md`](../CHANGELOG.md). This page tracks only **still-pending** engineering, release, and product items.
+Completed milestones are recorded in [`CHANGELOG.md`](../CHANGELOG.md). Items below are split strictly between **Pre-Release & Launch** essentials and **Future / Out of Scope for Launch**.
 
 ---
 
-## Pre-Release & Quality (Pending)
+## Pre-Release & Launch Checklist
 
-- [ ] **Resolve 11 pre-existing `npm run lint:biome` errors** across `TopNav.tsx`, `Modal.tsx`, `fileParsers.ts`, `reconciliation.ts`, and `ExceptionsQueueView.tsx`, then promote Biome linting into `.github/workflows/ci.yml`. *(Optional polish: address 17 warnings and 10 infos.)*
-- [ ] **Run Playwright E2E smoke suite (`npm run test:e2e`)** after installing Chromium (`npx playwright install chromium`) and wire it as an optional/dedicated CI job.
-- [ ] **Expand Vitest coverage to 100% repo-wide** from the current scoped baseline (`94.84%` lines on `storage.ts`, `formatters.ts`, and 4 wizard components) to include `geminiClient.ts`, `reconciliation.ts`, `batchHistory.ts`, `fileParsers.ts`, `sampleData.ts`, and all 6 route views—and wire an external coverage badge service (e.g., Codecov or Coveralls).
-- [ ] **Capture synthetic Demo Mode media into `docs/images/`** *(no real statements, PII, or API keys)*:
-  - `docs/images/desktop-dashboard.png` (`1280×800`)
-  - `docs/images/desktop-wizard.png` (`1280×800`)
-  - `docs/images/desktop-results.png` (`1280×800`)
-  - `docs/images/mobile-results.png` (`390×844` — bottom-nav clearance)
-  - `docs/images/demo-walkthrough.gif` (~30s flow: Empty State → Load Sample Demo → Run 3-Way Audit → Multi-Currency Results → Resolve Exception)
+- [x] **Biome lint CI gate (`npm run lint:biome`)** — resolved all 11 pre-existing errors (`0` errors across 38 files; 17 non-blocking warnings, 10 infos) and wired into `.github/workflows/ci.yml`.
+- [ ] **Run Playwright E2E smoke suite (`npm run test:e2e`)** after installing Chromium (`npx playwright install chromium`) on desktop (`1280×800`) and mobile (`390×844`).
 - [ ] **Run final pre-publish git-history secret & PII scan** before flipping the repository public (command in [Security](SECURITY.md#pre-publish-git-history-secret-scan)).
-- [ ] **Track upstream `exceljs@4.4.0` transitive advisories** (`unzipper@0.10.14` high, `uuid@8.3.2` moderate) and upgrade once upstream releases patched versions.
+- [ ] **Optional Demo Mode captures into `docs/images/`** *(synthetic data only — no real statements, PII, or API keys)*: desktop dashboard, wizard, results, mobile results (`390×844`), and a 30s walkthrough GIF.
+- [ ] **Track upstream `exceljs@4.4.0` transitive advisories** (`unzipper@0.10.14` high, `uuid@8.3.2` moderate) via `.github/dependabot.yml` and upgrade once patched releases ship.
 
 ---
 
-## Domain & UX Enhancements
+## Future / Out of Scope for Launch
 
-- [ ] **Configurable per-channel contracted fee rates** in Workspace Settings (replacing hardcoded defaults in `src/lib/reconciliation.ts`).
+These enhancements are intentionally deferred past the v1.0 public launch:
+
 - [ ] **Multi-currency FX conversion rules** inside the deterministic matching engine.
-- [ ] **Optional raw source retention (or IndexedDB)** so `rerunBatchWithTolerances()` can re-evaluate tightened tolerances against the full original dataset instead of surviving exceptions only.
-- [ ] **Currency-safe sorting & weighted match rate** (`sum(matched) / sum(ledgerRows)`) in `AuditRunsHistoryView.tsx`.
-- [ ] **Cap or paginate `AuditLogEvent[]`** in `src/lib/storage.ts` (e.g., max 500 entries with FIFO archival notice) to prevent hitting `localStorage` quota over long-term use.
-- [ ] **Remove hardcoded fallback dates** in `normalizeDate()` / empty `latestIso` handling in favor of explicit missing-date markers or current UTC dates.
-- [ ] **UX & a11y polish**:
-  - Clarify inline `Clear` button in `WorkspaceSettingsView.tsx` so discarding an unsaved key draft doesn't trigger the full saved-key confirmation modal.
-  - Audit `SegmentedTabs.tsx` mobile grid columns and complete a full WCAG AA contrast/keyboard pass across all 6 views.
-  - Add optional standalone sample CSV template download buttons in the wizard and deduplicate the shared CSV download helper.
+- [ ] **Configurable per-channel contracted fee-rate editor** in Workspace Settings.
+- [ ] **Optional raw source retention (or IndexedDB)** so `rerunBatchWithTolerances()` can re-evaluate tightened tolerances against original raw rows instead of surviving exceptions only.
+- [ ] **FIFO archival / cap for `AuditLogEvent[]`** in `src/lib/storage.ts` (e.g., max 500 entries) to prevent hitting `localStorage` quota over long-term use.
+- [ ] **Expand Vitest coverage to 100% repo-wide** beyond the current scoped baseline (`94.84%` lines) across remaining `src/lib/*` modules and route views, plus wire an external coverage badge service (e.g., Codecov or Coveralls).
+- [ ] **Additional UX & code-health polish**:
+  - Clean up the 17 non-blocking Biome warnings and 10 infos.
+  - Currency-safe sorting & weighted match rate in `AuditRunsHistoryView.tsx`.
+  - Remove hardcoded fallback dates in `normalizeDate()` / empty `latestIso` handling.
+  - Clarify inline `Clear` draft-vs-saved confirmation in `WorkspaceSettingsView.tsx`.
+  - Complete a full WCAG AA contrast/keyboard audit across `SegmentedTabs.tsx` and all 6 views.
+  - Add optional standalone sample CSV template download buttons in the wizard and deduplicate the CSV download helper.
 
 ---
 

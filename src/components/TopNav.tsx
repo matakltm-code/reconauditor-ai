@@ -79,7 +79,6 @@ export function TopNav({
           <button
             type="button"
             onClick={() => handleNav('settings')}
-            role="status"
             title={
               byokReady
                 ? 'Browser-local Gemini API key configured'

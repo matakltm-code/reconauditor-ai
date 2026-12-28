@@ -139,8 +139,13 @@ export function Modal({
           ? 'items-end sm:items-center p-0 sm:p-gutter-lg'
           : 'items-center p-gutter-lg'
       }`}
-      onClick={() => {
-        if (closeOnBackdrop) onClose();
+      onClick={(e) => {
+        if (closeOnBackdrop && e.target === e.currentTarget) onClose();
+      }}
+      onKeyDown={(e) => {
+        if (closeOnBackdrop && e.target === e.currentTarget && e.key === 'Escape') {
+          onClose();
+        }
       }}
     >
       <div
@@ -151,7 +156,6 @@ export function Modal({
             ? 'rounded-t-xl sm:rounded-lg animate-sheet-panel sm:animate-modal-panel'
             : 'rounded-lg animate-modal-panel'
         }`}
-        onClick={(e) => e.stopPropagation()}
       >
         {(title || showCloseButton) && (
           <header className="px-gutter-lg py-gutter-md border-b border-light-outline-variant flex items-start justify-between gap-gutter-md shrink-0">

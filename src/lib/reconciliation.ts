@@ -897,9 +897,15 @@ export function runThreeWayReconciliation(
         .map((idx) => bankRows[idx])
         .filter((r): r is NormalizedRow => Boolean(r));
 
-      group.indices.forEach((idx) => handledLedgerIndices.add(idx));
-      matchingProcIndices.forEach((idx) => usedProcIndices.add(idx));
-      matchingBankIndices.forEach((idx) => usedBankIndices.add(idx));
+      group.indices.forEach((idx) => {
+        handledLedgerIndices.add(idx);
+      });
+      matchingProcIndices.forEach((idx) => {
+        usedProcIndices.add(idx);
+      });
+      matchingBankIndices.forEach((idx) => {
+        usedBankIndices.add(idx);
+      });
 
       const acc = getCurrencyAcc(group.currency);
       const ledgerGross = round2(

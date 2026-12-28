@@ -300,7 +300,7 @@ export function normalizeTabularMatrix(matrix: unknown[][]): TabularResult {
 export function stripRtfToPlainText(rtf: string): string {
   if (!rtf.trim().startsWith('{\\rtf')) return rtf;
 
-  let text = rtf
+  const text = rtf
     .replace(/\r\n/g, '\n')
     .replace(/\\par[d]?\b\s?/gi, '\n')
     .replace(/\\line\b\s?/gi, '\n')

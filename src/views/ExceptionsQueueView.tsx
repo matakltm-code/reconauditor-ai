@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   AuditBatch,
   AuditException,
@@ -129,7 +129,11 @@ export function ExceptionsQueueView({
     note: string;
   } | null>(null);
 
-  const flushPendingNote = () => {
+  const onUpdateNoteRef = useRef(onUpdateExceptionNote);
+  onUpdateNoteRef.current = onUpdateExceptionNote;
+  const prevExceptionIdRef = useRef<string | null>(null);
+
+  const flushPendingNote = useCallback(() => {
     if (noteFlushTimerRef.current !== null) {
       window.clearTimeout(noteFlushTimerRef.current);
       noteFlushTimerRef.current = null;
@@ -137,16 +141,15 @@ export function ExceptionsQueueView({
     if (pendingNoteRef.current) {
       const pending = pendingNoteRef.current;
       pendingNoteRef.current = null;
-      onUpdateExceptionNote(pending.batchId, pending.exceptionId, pending.note);
+      onUpdateNoteRef.current(pending.batchId, pending.exceptionId, pending.note);
     }
-  };
+  }, []);
 
   useEffect(() => {
     return () => {
       flushPendingNote();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [flushPendingNote]);
 
   useEffect(() => {
     setBatchFilter(initialBatchFilter);
@@ -220,10 +223,13 @@ export function ExceptionsQueueView({
   }, [filteredList, selectedId]);
 
   useEffect(() => {
-    flushPendingNote();
+    const nextId = selectedException?.id ?? null;
+    if (prevExceptionIdRef.current !== nextId) {
+      flushPendingNote();
+      prevExceptionIdRef.current = nextId;
+    }
     setDraftNote(selectedException?.resolutionNote ?? '');
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedException?.id, selectedException?.resolutionNote]);
+  }, [flushPendingNote, selectedException?.id, selectedException?.resolutionNote]);
 
   const selectedBatch = useMemo(() => {
     if (!selectedException) return null;

@@ -16,7 +16,7 @@ ReconAuditor AI combines strict TypeScript compilation, `node:test` engine suite
 | **Engine unit tests (`node:test`)** | Passing (CI) | **38/38 passed** across 16 suites (`tests/*.test.ts`) |
 | **Vitest + v8 coverage** | Passing (CI) | **15/15 passed** across 3 files (`tests/unit/*.spec.ts`, `tests/components/*.spec.tsx`) |
 | **Production build (`vite build`)** | Passing (CI) | `index-*.js` **319.22 kB** (`95.27 kB` gzip) under `NODE_ENV=production` |
-| **Biome lint (`npm run lint:biome`)** | Local-only | **11 pre-existing errors** (17 warnings, 10 infos) across 5 untouched files |
+| **Biome lint (`npm run lint:biome`)** | Passing (CI) | **0 errors** across 38 files (17 non-blocking warnings, 10 infos) |
 | **Playwright E2E (`npm run test:e2e`)** | Local-only | Ready (`1280×800` & `390×844`); awaiting `npx playwright install chromium` |
 
 ---
@@ -61,13 +61,7 @@ npm run test:e2e
 
 ## Biome Lint Status (`npm run lint:biome`)
 
-`biome.json` uses **Biome 2.6.12** with `css.parser.tailwindDirectives: true`. Currently `npm run lint:biome` is not CI-gated because 11 pre-existing errors remain in untouched files:
-
-- `src/components/TopNav.tsx` (1 `a11y/noInteractiveElementToNoninteractiveRole`)
-- `src/components/ui/Modal.tsx` (3 `a11y` keyboard/static-element rules)
-- `src/lib/fileParsers.ts` (1 `style/useConst`)
-- `src/lib/reconciliation.ts` (3 `suspicious/useIterableCallbackReturn`)
-- `src/views/ExceptionsQueueView.tsx` (3 `correctness/useExhaustiveDependencies` — 2 missing `flushPendingNote`, 1 extra dependency `selectedException?.id`)
+`biome.json` uses **Biome 2.6.12** with `css.parser.tailwindDirectives: true`. `npm run lint:biome` is wired into `.github/workflows/ci.yml` and passes with **0 errors** across all 38 files under `src/` (17 non-blocking warnings and 10 infos remain as optional post-launch cleanup in [Roadmap](ROADMAP.md)).
 
 ---
 
@@ -78,7 +72,7 @@ npm run test:e2e
 | `npm run dev` | Start the Vite development server on port `3000` |
 | `npm run typecheck` | Run TypeScript type checking (`tsc --noEmit` with all 14 max-strict flags) |
 | `npm run lint` | Alias for `tsc --noEmit` (run in CI) |
-| `npm run lint:biome` | Run Biome `2.6.12` lint on `src/` (local; 11 pre-existing errors) |
+| `npm run lint:biome` | Run Biome `2.6.12` lint on `src/` (run in CI; 0 errors, 17 warnings, 10 infos) |
 | `npm test` | Run `node:test` unit suites (`tests/*.test.ts`, run in CI) |
 | `npm run test:vitest` | Run Vitest unit & React Testing Library component specs |
 | `npm run test:coverage` | Run Vitest with v8 coverage and enforced `90/90/80/80` thresholds (run in CI) |
@@ -97,9 +91,10 @@ Triggered on pushes and pull requests to `main` and `develop`. Job **`verify`** 
 1. Checks out the repository and sets up **Node.js 22** (plus **Bun** when `bun.lock` is present).
 2. Installs dependencies (`npm ci` if `package-lock.json`, `bun install --frozen-lockfile` for `bun.lock`, otherwise `npm install`).
 3. Runs `npm run lint` (`tsc --noEmit`).
-4. Runs `npm test` (`node:test`).
-5. Runs `npm run test:coverage` (Vitest + v8 thresholds).
-6. Runs `npm run build`.
+4. Runs `npm run lint:biome` (Biome `2.6.12` — 0 errors).
+5. Runs `npm test` (`node:test`).
+6. Runs `npm run test:coverage` (Vitest + v8 thresholds).
+7. Runs `npm run build`.
 
 ---
 

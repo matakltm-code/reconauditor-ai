@@ -10,12 +10,9 @@
 
 ---
 
-## Preview *(Pending — Synthetic Data Only)*
+## Preview
 
-> Captures go under `docs/images/` using **synthetic Demo Mode data only**—never real statements, PII, or API keys.
-
-- `docs/images/demo-walkthrough.gif` — 30s walkthrough (Empty State → Demo Mode → Wizard → Multi-Currency Results → Exception Triage)
-- `docs/images/desktop-dashboard.png` (`1280×800`) · `docs/images/desktop-wizard.png` (`1280×800`) · `docs/images/desktop-results.png` (`1280×800`) · `docs/images/mobile-results.png` (`390×844`)
+Try the workspace live with one-click **Load Sample Demo Data** — no sign-up, backend, or API key required. Synthetic Demo Mode captures will be added under `docs/images/` *(never real statements, PII, or API keys)*.
 
 ---
 
@@ -50,8 +47,8 @@ npm run check              # tsc --noEmit + node:test + vite build
 | **[Architecture](docs/ARCHITECTURE.md)** | Client-only data flow, 6 lazy-loaded routes, `src/components/wizard/` modules, and project tree |
 | **[Matching Engine](docs/MATCHING_ENGINE.md)** | 3-way pairing strategies, contracted fee rates, duplicate/refund/date-window logic, anomaly accounting, and CSV sample schemas |
 | **[Security](docs/SECURITY.md)** | BYOK Gemini model, `localStorage`/`sessionStorage`, key redaction, upload guardrails, `exceljs@4.4.0` advisory note, and `git log` secret scan |
-| **[Testing](docs/TESTING.md)** | `node:test` (`38/38`), Vitest + v8 (`15/15`, scoped baseline `94.84%` lines), Biome `2.6.12` status, Playwright E2E, scripts table, and CI breakdown |
-| **[Roadmap](docs/ROADMAP.md)** | Active pending items (Biome 11 errors, Chromium E2E, 100% coverage, media captures, `exceljs` upstream, fee editor, FX rules) |
+| **[Testing](docs/TESTING.md)** | `node:test` (`38/38`), Vitest + v8 (`15/15`, scoped baseline `94.84%` lines), Biome `2.6.12` (`0` errors, CI-gated), Playwright E2E, scripts table, and CI breakdown |
+| **[Roadmap](docs/ROADMAP.md)** | Pre-release launch checklist (Playwright Chromium E2E, git-history scan, optional screenshots) and future post-launch ideas |
 
 See also: [`SECURITY.md`](SECURITY.md) (vulnerability reporting) · [`CHANGELOG.md`](CHANGELOG.md) (completed releases) · [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md).
 
@@ -59,8 +56,8 @@ See also: [`SECURITY.md`](SECURITY.md) (vulnerability reporting) · [`CHANGELOG.
 
 ## Roadmap & Status Summary
 
-- **Done:** P0 privacy/supply-chain cleanup, all 14 strict TypeScript flags (`0` errors), `payout_batch` aggregation, DOCX multi-table & PDF header dedup, full 6-module wizard decomposition, `React.lazy()` route splitting, Biome `2.6.12`, Vitest + v8 (`90/90/80/80` thresholds), Playwright smoke spec, and wiki docs.
-- **Pending:** 11 pre-existing Biome errors, local/CI Chromium E2E run, expanding Vitest coverage from scoped baseline to 100% repo-wide, capturing synthetic `docs/images/` media + final `git log` scan, upstream `exceljs@4.4.0` advisories, fee-rate editor, and FX conversion rules. Track details in **[docs/ROADMAP.md](docs/ROADMAP.md)**.
+- **Done:** P0 privacy/supply-chain cleanup, all 14 strict TypeScript flags (`0` errors), Biome `2.6.12` (`0` errors, wired in CI), `payout_batch` aggregation, DOCX multi-table & PDF header dedup, full 6-module wizard decomposition, `React.lazy()` route splitting, Vitest + v8 (`90/90/80/80` thresholds), Playwright smoke spec, and interconnected wiki docs.
+- **Pre-Release Remaining:** local/CI Chromium E2E run, final `git log` secret scan, and optional synthetic Demo Mode captures. Post-launch ideas (FX conversion, fee-rate editor, IndexedDB retention, FIFO log archival) are scoped out in **[docs/ROADMAP.md](docs/ROADMAP.md)**.
 
 ---
 
