@@ -1,0 +1,40 @@
+name: Feature request
+description: Suggest an improvement to ReconAuditor AI
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem statement
+      description: What reconciliation workflow or developer gap does this address?
+      placeholder: e.g., Need support for split-payout batches across multiple bank deposits...
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed solution
+      description: Describe the expected UX, matching rule, or API change.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Any workarounds or alternative designs you evaluated?
+    validations:
+      required: false
+  - type: dropdown
+    id: scope
+    attributes:
+      label: Priority / area
+      options:
+        - Reconciliation Engine / Matching Rules
+        - File Parsers (CSV / XLSX / DOCX / PDF)
+        - Multi-Currency & Reporting
+        - Accessibility / Responsive UX
+        - Security / Privacy / Open-Source Hygiene
+        - Tests / Tooling / Documentation
+    validations:
+      required: false

@@ -173,7 +173,7 @@ describe('batchHistory helpers', () => {
     });
 
     const sorted = sortBatchesNewestFirst([older, newer]);
-    assert.equal(sorted[0].id, 'Q4-2026-W50');
+    assert.equal(sorted[0]?.id, 'Q4-2026-W50');
 
     const cmp = compareWithPriorBatch([older, newer], newer);
     assert.ok(cmp);
@@ -193,8 +193,8 @@ describe('batchHistory helpers', () => {
     assert.equal(copy2.id, 'Q4-2026-W50-COPY-2');
     assert.equal(copy1.parentBatchId, parent.id);
     assert.equal(copy1.exceptions.length, parent.exceptions.length);
-    assert.equal(copy1.exceptions[0].batchId, copy1.id);
-    assert.notEqual(copy1.exceptions[0].id, parent.exceptions[0].id);
+    assert.equal(copy1.exceptions[0]?.batchId, copy1.id);
+    assert.notEqual(copy1.exceptions[0]?.id, parent.exceptions[0]?.id);
   });
 
   it('re-runs a batch with widened tolerances and keeps duplicates flagged', () => {
@@ -214,7 +214,7 @@ describe('batchHistory helpers', () => {
     assert.equal(rerun.id, 'Q4-2026-W50-RERUN');
     assert.equal(rerun.parentBatchId, parent.id);
     assert.equal(rerun.exceptions.length, 1);
-    assert.equal(rerun.exceptions[0].category, 'duplicate');
+    assert.equal(rerun.exceptions[0]?.category, 'duplicate');
     assert.equal(rerun.matchedCount, 98);
     assert.equal(rerun.matchRatePct, 98.0);
     assert.equal(parent.exceptions.length, 3);
@@ -357,8 +357,8 @@ describe('batchHistory helpers', () => {
     assert.equal(synced.unmatchedDelta, 0);
     assert.equal(synced.feeVariance, 0);
     assert.equal(synced.status, 'review'); // flagged item keeps batch in review
-    assert.equal(synced.currencyBreakdowns?.[0].unmatchedDelta, 0);
-    assert.equal(synced.currencyBreakdowns?.[0].feeVariance, 0);
+    assert.equal(synced.currencyBreakdowns?.[0]?.unmatchedDelta, 0);
+    assert.equal(synced.currencyBreakdowns?.[0]?.feeVariance, 0);
 
     // Re-running on a flagged item alone preserves variance idempotently
     const rerunSync = recomputeBatchResolutionMetrics(synced, synced);
@@ -388,11 +388,13 @@ describe('batchHistory helpers', () => {
   });
 
   it('preserves unsettled pending bank rows, checks lag days precisely, and warns when tightening tolerances', () => {
+    const basePending = makeBatch().exceptions[2];
+    assert.ok(basePending);
     const parent = makeBatch({
       id: 'Q4-LAG-1',
       exceptions: [
         {
-          ...makeBatch().exceptions[2],
+          ...basePending,
           id: 'lag-only-exc',
           category: 'pending_bank_batch',
           aiNote: 'Bank lag detected: 4-day lag vs processor date.',
@@ -405,7 +407,7 @@ describe('batchHistory helpers', () => {
           },
         },
         {
-          ...makeBatch().exceptions[2],
+          ...basePending,
           id: 'unsettled-exc',
           category: 'pending_bank_batch',
           aiNote: 'Bank record is marked "Pending".',
@@ -437,7 +439,7 @@ describe('batchHistory helpers', () => {
       [parent]
     );
     assert.equal(rerun5d.exceptions.length, 1);
-    assert.equal(rerun5d.exceptions[0].bank.statusLine, 'Status: Pending');
+    assert.equal(rerun5d.exceptions[0]?.bank.statusLine, 'Status: Pending');
 
     // Tightening amountTolerance appends caveat to narrative
     const tightened = rerunBatchWithTolerances(

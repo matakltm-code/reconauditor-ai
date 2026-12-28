@@ -255,7 +255,8 @@ export function ExceptionsQueueView({
     if (filteredList.length === 0) return;
     const baseIdx = selectedIndex >= 0 ? selectedIndex : 0;
     const nextIdx = (baseIdx + offset + filteredList.length) % filteredList.length;
-    setSelectedId(filteredList[nextIdx].id);
+    const target = filteredList[nextIdx];
+    if (target) setSelectedId(target.id);
   };
 
   const executeResolve = (
@@ -990,7 +991,7 @@ export function ExceptionsQueueView({
           setBatchFilter(id);
           setSelectedId(null);
         }}
-        onStartNewAudit={onStartNewAudit}
+        {...(onStartNewAudit ? { onStartNewAudit } : {})}
       />
     </main>
   );

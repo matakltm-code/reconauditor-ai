@@ -15,10 +15,10 @@
 | **Dependency Health** | **Done** — removed `express`, `@types/express`, `dotenv`, `autoprefixer`, migrated `xlsx@0.18.5` → `exceljs@4.4.0` with row/col guardrails | Remove unused deps; replace/upgrade `xlsx` | **P0 — Done** |
 | **Documentation Accuracy** | **Done** — `README.md`, `SECURITY.md`, `CONTRIBUTING.md`, `CHANGELOG.md` synced (`localStorage` default, empty-first launch, multi-format parsing, `npm run check`) | Sync `README.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, add screenshots/GIF & `og:image` | **P0 — Done** *(screenshots/GIF Pending P2)* |
 | **LinkedIn Social Preview** | **Done** — added `public/og-preview.png` (`1200×630`) and wired `og:image`, `og:url`, `twitter:image` in `index.html` | Add branded `1200×630` preview image so LinkedIn renders a crisp card | **P1 — Done** |
-| **TypeScript Strictness** | `tsconfig.json` lacks `"strict": true` (0 errors under `--strict`, **232 errors** under max strictness) | Enable full strict compiler flags + ESLint/Biome & pass with 0 errors | **Pending (P2)** |
-| **Test Coverage** | 34/34 unit tests pass, **73.78% lines / 76.69% branches** across 6 lib files only; **0% on `storage.ts`, `App.tsx`, views, and components** | **100% lines / branches / functions** on `src/lib/*`, component tests + Playwright E2E for every button | **Pending (P2)** |
+| **TypeScript Strictness** | **Done** — all 14 maximum strictness flags enabled in `tsconfig.json`; **0 errors** (down from 232+) | Enable full strict compiler flags + ESLint/Biome & pass with 0 errors | **Done** *(Biome config scaffolded; runtime install Pending P2)* |
+| **Test Coverage** | **38/38 unit tests pass** (incl. `payout_batch`, fallback, DOCX multi-table, PDF header dedup); Vitest/Playwright configs scaffolded; UI/DOM coverage still **0%** | **100% lines / branches / functions** on `src/lib/*`, component tests + Playwright E2E for every button | **Pending (P2)** |
 | **Accessibility (a11y)** | **Partially Done** — `Modal` focus trap, focus restoration & `useId()` `aria-labelledby` done; keyboard table row activation done | Full keyboard support, focus management, WCAG AA contrast verification | **P1 Done / Full audit Pending (P2)** |
-| **Performance & Maintainability** | `NewAuditWizardView.tsx` is **~2,250 lines**; `exceljs` is dynamically imported; `vite.config.ts` still uses `__dirname` | Split giant files, lazy-load heavy parsers (`pdfjs-dist`, `mammoth`), fix Vite warning | **Pending (P2)** |
+| **Performance & Maintainability** | **Improved** — `vite.config.ts` uses `import.meta.dirname`; `exceljs`, `mammoth`, and `pdfjs-dist` dynamically imported; `NewAuditWizardView.tsx` decomposed into `src/components/wizard/*` | Split remaining large step sections & optimize >500 kB chunks | **Partially Done (P2)** |
 
 ---
 
@@ -172,15 +172,12 @@ Running `bun audit` and import scanning found:
 - **Check `metadata.json`**: Contains `"majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]` even though the app is 100% browser-side BYOK. Keep only if required by your hosting platform; clarify in a note if publishing to GitHub.
 
 ### 3.3 Fix Repo Hygiene & Open-Source Governance Files
-- Add **`.github/ISSUE_TEMPLATE/`** (`bug_report.yml`, `feature_request.yml`) and **`.github/PULL_REQUEST_TEMPLATE.md`**.
-- Add **`CODE_OF_CONDUCT.md`** (Contributor Covenant v2.1) for standard open-source trust.
-- Add **`.github/dependabot.yml`** for automated dependency security updates.
-- Add **`docs/ARCHITECTURE.md`** (short data-flow diagram explaining deterministic engine vs. optional BYOK AI boundary).
-- Sync **`README.md`**, **`CONTRIBUTING.md`**, and **`CHANGELOG.md`** with reality:
-  - Fix stale `README.md` claims: default storage is **`localStorage`** (not `sessionStorage`); launch is **Empty-First** with opt-in Demo Mode; app supports **CSV, XLSX, XLS, PDF, DOCX, and statement images** (not CSV-only); mention `npm test` and `npm run check` in `CONTRIBUTING.md`.
-  - Update the `TypeScript Strict` badge only *after* enabling strict mode in `tsconfig.json`.
-  - Remove or implement the wizard CSV template download promise.
-  - Fix `CHANGELOG.md` to include all v1.0.x improvements (multi-currency isolation, tolerance re-runs, storage mode draft hygiene, redaction, formula-safe CSV exports).
+- [x] Added **`.github/ISSUE_TEMPLATE/`** (`bug_report.yml`, `feature_request.yml`) and **`.github/PULL_REQUEST_TEMPLATE.md`**.
+- [x] Added **`CODE_OF_CONDUCT.md`** (Contributor Covenant v2.1).
+- [x] Added **`.github/dependabot.yml`** for automated weekly dependency security updates.
+- [x] Added **`docs/ARCHITECTURE.md`** (client-only data-flow diagram explaining deterministic engine vs. optional BYOK AI boundary).
+- [x] Hardened **`.gitignore`** for secrets, build/test/coverage artifacts, OS/IDE files, scratch exports, and `.aistudio/`.
+- [x] Synced **`README.md`**, **`CONTRIBUTING.md`**, and **`CHANGELOG.md`** with reality (incl. screenshot/30s GIF placeholders and pre-publish `git log` secret check command).
 
 ### 3.4 Verify Git History Before Making Repo Public
 Before flipping the GitHub repo from Private → Public, run:
@@ -220,24 +217,10 @@ When recruiters, CTOs, CFOs, and engineers click your LinkedIn post, they judge 
 
 ## 5. Reaching 100% Hardcore TypeScript Strictness
 
-### Current State (Measured)
-- `tsconfig.json` currently has **none** of TypeScript's strict flags enabled.
-- Running `tsc --noEmit --strict`: **0 errors** (already passes!).
-- Running **maximum strictness** flags produces **232 errors**:
-
-| Error Code | Count | Cause |
-| :--- | ---: | :--- |
-| `TS18048` | 135 | `possibly 'undefined'` (`noUncheckedIndexedAccess`) |
-| `TS2532` | 45 | `Object is possibly 'undefined'` (`noUncheckedIndexedAccess`) |
-| `TS2375` | 17 | `exactOptionalPropertyTypes` property mismatch |
-| `TS4111` | 10 | `noPropertyAccessFromIndexSignature` (`process.env.DISABLE_HMR`, etc.) |
-| `TS2538` | 7 | `undefined` used as index key |
-| `TS2345` | 6 | Argument mismatch under strictness |
-| `TS2322` | 5 | Assignment mismatch under strictness |
-| `TS4114` | 3 | Missing `override` keyword (`ErrorBoundary.tsx`) |
-| `TS2379` | 3 | Optional argument mismatch (`exactOptionalPropertyTypes`) |
-| `TS6133` | 1 | Unused state `schemaNormalized` (`NewAuditWizardView.tsx:229`) |
-| **Total** | **232** | Concentrated mainly in `src/lib/reconciliation.ts` (**161**) |
+### Current State (Measured After Hardening Pass)
+- `tsconfig.json` now enables **all 14 maximum strictness flags** below.
+- Running `tsc --noEmit`: **0 errors** across all `src/` and `tests/` files (reduced from **232+ diagnostics**).
+- Note: Biome config (`biome.json`) is scaffolded cleanly instead of `@typescript-eslint` to avoid TypeScript 7.0 peer-dependency conflicts until ecosystem ESLint plugins support TS 7 natively.
 
 ### Target `tsconfig.json` Compiler Options
 ```json
@@ -351,22 +334,26 @@ All 34 unit tests pass across 15 suites, but coverage is incomplete and **zero U
 
 ### Phase 1 — Button & UX Fixes + LinkedIn Readiness
 - [x] Fix **Needs Fix** / **Missing** items from Section 2 (duplicate header button, `Reset filters` sort reset, `Clear Key` disabled guard, `Mark Matched`/`Write Off`/`Flag` disabled guards, `Fee Variance` `max="25"`, dynamic currency symbol in `Hide <sym>0 entries`, `"Flagged"` label on Results table, `"Clear Sources"` label in wizard, `try/finally` on all async buttons, debounced exception note saving, keyboard table rows, dynamic ISO week batch ID, removed unused `schemaNormalized`, `Delete All Local Data` button, `RerunToleranceModal` Batch ID validation, `ErrorBoundary` copy).
-- [x] Fix `Modal.tsx` `aria-labelledby`, focus trap, and focus restoration. *(Note: `SegmentedTabs.tsx` grid-cols audit deferred to P2.)*
+- [x] Fix `Modal.tsx` `aria-labelledby`, focus trap, and focus restoration. *(Note: `SegmentedTabs.tsx` grid-cols audit and Settings inline `Clear` draft-vs-saved modal polish deferred to P2.)*
 - [x] Add `public/og-preview.png` (`1200×630`) and wire `og:image`, `og:url`, and `twitter:image` in `index.html`.
-- [x] Update `README.md`, `CONTRIBUTING.md`, and `CHANGELOG.md` to match the real codebase. *(Screenshots/30s demo GIF, `CODE_OF_CONDUCT.md`, `.github/ISSUE_TEMPLATE/`, `.github/PULL_REQUEST_TEMPLATE.md`, and `.github/dependabot.yml` remain **Pending (P2)**.)*
+- [x] Update `README.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, `CODE_OF_CONDUCT.md`, `.github/ISSUE_TEMPLATE/`, `.github/PULL_REQUEST_TEMPLATE.md`, `.github/dependabot.yml`, `docs/ARCHITECTURE.md`, and `.gitignore`. *(Capturing actual screenshots/30s demo GIF into `docs/images/` remains **Pending (P2)**.)*
 
-### Phase 2 — Max-Strict TypeScript & Linting *(Pending P2)*
-- [ ] Enable all strict flags from Section 5 in `tsconfig.json`.
-- [ ] Fix all **232** diagnostics (starting with `ErrorBoundary.tsx`, views, `geminiClient.ts`, `batchHistory.ts`, `fileParsers.ts`, `reconciliation.ts`, and `tests/`).
-- [ ] Add ESLint (`strict-type-checked`, `react-hooks`, `jsx-a11y`) or Biome, enforce in CI.
-- [ ] Fix `vite.config.ts` `__dirname` warning and lazy-load remaining heavy parser libraries (`pdfjs-dist`, `mammoth`).
+### Phase 2 — Max-Strict TypeScript, Engine Upgrades & Modularization
+- [x] Enable all 14 maximum strictness flags from Section 5 in `tsconfig.json`.
+- [x] Fix **all 232+ diagnostics** across `ErrorBoundary.tsx`, `Modal.tsx`, `App.tsx`, views, `geminiClient.ts`, `batchHistory.ts`, `fileParsers.ts`, `reconciliation.ts`, `vite.config.ts`, and `tests/`. (**0 errors verified**.)
+- [x] Implement dedicated `payout_batch` aggregation matching branch with missing-`batchId` fallback in `src/lib/reconciliation.ts`.
+- [x] Upgrade DOCX multi-table merging (`extractRowsFromHtmlTables`) and PDF per-page header/footer deduplication (`mergePdfPageLines`) in `src/lib/fileParsers.ts`.
+- [x] Extract `wizardHelpers.tsx`, `WizardStepper.tsx`, and `SourceDropzoneCard.tsx` from `src/views/NewAuditWizardView.tsx`.
+- [x] Fix `vite.config.ts` `__dirname` → `import.meta.dirname` warning.
+- [x] Add `biome.json` lint/format config scaffolding *(Pending P2: install `@biomejs/biome` devDependency and add to CI).*
+- [ ] Split remaining schema mapping / match rules sections from `NewAuditWizardView.tsx` and evaluate chunk splitting (`Pending P2`).
 
-### Phase 3 — 100% Test Coverage & E2E *(Pending P2)*
-- [ ] Configure Vitest + `@vitest/coverage-v8` and reach **100%** line/branch/function/statement coverage across `src/lib/*`.
-- [ ] Add React Testing Library tests for every UI primitive, modal, drawer, and view (covering every button state).
-- [ ] Add Playwright E2E tests covering desktop + mobile (`390×844`) critical flows.
-- [ ] Enforce coverage thresholds, lint, strict typecheck, E2E, and build inside `.github/workflows/ci.yml`.
-- [ ] Add real CI, Coverage, and TypeScript Strict badges to `README.md`.
+### Phase 3 — 100% Test Coverage & E2E *(Scaffolded — Pending P2)*
+- [x] Add unit tests for `payout_batch` aggregation, missing-`batchId` fallback, multi-table DOCX HTML merging, and PDF header deduplication (`38/38` tests passing).
+- [x] Scaffold `vitest.config.ts` (100% threshold targets) and `playwright.config.ts` (desktop + mobile `390×844`).
+- [ ] Install `vitest`, `@vitest/coverage-v8`, `jsdom`, `@testing-library/react`, and `@playwright/test` and reach **100%** line/branch/function/statement coverage across `src/`.
+- [ ] Add Playwright E2E tests and enforce coverage thresholds + lint + E2E inside `.github/workflows/ci.yml`.
+- [ ] Add live CI, Coverage, and TypeScript Strict badges to `README.md` once repo is public.
 
 ### Verification Gate (Run Before Publishing)
 ```bash

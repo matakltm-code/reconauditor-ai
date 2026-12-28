@@ -191,7 +191,7 @@ export function recomputeBatchResolutionMetrics(
     status: nextStatus,
     unmatchedDelta: nextUnmatchedDelta,
     feeVariance: nextFeeVariance,
-    currencyBreakdowns: nextBreakdowns,
+    ...(nextBreakdowns ? { currencyBreakdowns: nextBreakdowns } : {}),
     ledgerExceptionsCount,
     standaloneAnomaliesCount,
     openExceptionsCount,
@@ -248,7 +248,7 @@ export function findPriorBatch(
   const ordered = sortBatchesNewestFirst(batches);
   const idx = ordered.findIndex((b) => b.id === targetBatchId);
   if (idx < 0 || idx >= ordered.length - 1) return null;
-  return ordered[idx + 1];
+  return ordered[idx + 1] ?? null;
 }
 
 export function compareWithPriorBatch(
@@ -341,6 +341,7 @@ export function duplicateAuditBatch(
     bank: { ...exc.bank },
   }));
 
+  const clonedBreakdowns = source.currencyBreakdowns?.map((cb) => ({ ...cb }));
   return {
     ...source,
     id: nextId,
@@ -349,7 +350,7 @@ export function duplicateAuditBatch(
     currency: source.currency ?? fallbackCurrency,
     parentBatchId: source.id,
     exceptions: clonedExceptions,
-    currencyBreakdowns: source.currencyBreakdowns?.map((cb) => ({ ...cb })),
+    ...(clonedBreakdowns ? { currencyBreakdowns: clonedBreakdowns } : {}),
     rules: { ...source.rules },
     insights: { ...source.insights },
   };
@@ -400,7 +401,7 @@ export function rerunBatchWithTolerances(
     const lagMatch =
       exc.bank.secondaryLine.match(/(\d+)d\s+lag/i) ??
       exc.aiNote.match(/(\d+)-day\s+lag/i);
-    const parsedLagDays = lagMatch ? Number.parseInt(lagMatch[1], 10) : null;
+    const parsedLagDays = lagMatch?.[1] ? Number.parseInt(lagMatch[1], 10) : null;
     const withinDateWindow =
       exc.category === 'pending_bank_batch' &&
       !isUnsettledPending &&
@@ -416,13 +417,13 @@ export function rerunBatchWithTolerances(
       return;
     }
 
+    const { resolvedAtUtc: _discardedResolvedAt, ...restExc } = exc;
     remainingExceptions.push({
-      ...exc,
+      ...restExc,
       id: `${nextId.toLowerCase()}-exc-${idx + 1}`,
       batchId: nextId,
       status: 'open',
       resolutionNote: '',
-      resolvedAtUtc: undefined,
       ledger: { ...exc.ledger },
       processor: { ...exc.processor },
       bank: { ...exc.bank },
@@ -541,7 +542,7 @@ export function rerunBatchWithTolerances(
     createdAtIso: nowIso,
     status: nextStatus,
     currency: nextCurrency,
-    currencyBreakdowns: nextBreakdowns,
+    ...(nextBreakdowns ? { currencyBreakdowns: nextBreakdowns } : {}),
     parentBatchId: source.id,
     rules: { ...newRules },
     matchedCount: nextMatchedCount,

@@ -7,25 +7,17 @@ import {
   type CsvDataset,
   type CurrencyCode,
   type MatchRules,
-  type ParseStatus,
   type PrimaryKeyStrategy,
   type ReconciliationSource,
   type WorkspaceSettings,
 } from '../types';
 import {
-  SAMPLE_BANK_CSV,
-  SAMPLE_LEDGER_CSV,
-  SAMPLE_PROCESSOR_CSV,
-} from '../lib/sampleData';
-import {
   inferCanonicalMappings,
   isZeroValueUncomputedBatch,
-  parseCsvText,
   runThreeWayReconciliation,
 } from '../lib/reconciliation';
 import {
   ACCEPTED_EXTENSIONS,
-  ACCEPTED_FILE_INPUT_TYPES,
   formatIngestionLogDetails,
   ingestSourceFile,
   switchSpreadsheetSheet,
@@ -35,8 +27,18 @@ import {
   suggestColumnMappings,
   type WizardAutofillField,
 } from '../lib/geminiClient';
-import { downloadCsv, formatFileSize, maskApiKey } from '../lib/formatters';
+import { maskApiKey } from '../lib/formatters';
 import { StatusPill } from '../components/StatusPill';
+import {
+  CANONICAL_OPTIONS,
+  EMPTY_SLOT_FEEDBACK,
+  SOURCE_LABELS,
+  createSampleDatasets,
+  createSingleSampleDataset,
+  type SlotFeedback,
+} from '../components/wizard/wizardHelpers';
+import { WizardStepper } from '../components/wizard/WizardStepper';
+import { SourceDropzoneCard } from '../components/wizard/SourceDropzoneCard';
 import {
   Button,
   ConfirmDialog,
@@ -57,121 +59,6 @@ interface NewAuditWizardViewProps {
     severity: 'info' | 'warning' | 'security'
   ) => void;
   onNotify: (tone: 'success' | 'info' | 'warning' | 'danger', text: string) => void;
-}
-
-interface SlotFeedback {
-  busy: boolean;
-  status?: ParseStatus;
-  fileName?: string;
-  format?: string;
-  message?: string;
-  requiresByok?: boolean;
-  previewLines?: string[];
-  pageCount?: number;
-}
-
-const EMPTY_SLOT_FEEDBACK: SlotFeedback = { busy: false };
-
-const CANONICAL_OPTIONS = Object.keys(
-  CANONICAL_FIELD_LABELS
-) as CanonicalField[];
-
-const SOURCE_LABELS: Record<ReconciliationSource, string> = {
-  ledger: 'Internal Ledger',
-  processor: 'Processor Report',
-  bank: 'Bank Statement',
-};
-
-function createSingleSampleDataset(source: ReconciliationSource): CsvDataset {
-  const map: Record<ReconciliationSource, { csv: string; name: string }> = {
-    ledger: { csv: SAMPLE_LEDGER_CSV, name: 'ledger_q4_w51.csv' },
-    processor: { csv: SAMPLE_PROCESSOR_CSV, name: 'stripe_chapa_w51.csv' },
-    bank: { csv: SAMPLE_BANK_CSV, name: 'chase_settlement_w51.csv' },
-  };
-  const cfg = map[source];
-  const parsed = parseCsvText(
-    cfg.csv,
-    source,
-    cfg.name,
-    new Blob([cfg.csv]).size,
-    true
-  );
-  return {
-    ...parsed,
-    meta: {
-      format: 'CSV',
-      category: 'spreadsheet',
-      parserMode: 'sample',
-      status: 'parsed_local',
-      statusMessage: 'Sample CSV loaded locally.',
-      usedAi: false,
-    },
-  };
-}
-
-function createSampleDatasets(): Record<ReconciliationSource, CsvDataset> {
-  return {
-    ledger: createSingleSampleDataset('ledger'),
-    processor: createSingleSampleDataset('processor'),
-    bank: createSingleSampleDataset('bank'),
-  };
-}
-
-function renderSlotStatusPill(ds: CsvDataset | null, fb: SlotFeedback) {
-  if (fb.busy) {
-    return (
-      <StatusPill tone="info">
-        <span
-          className="material-symbols-outlined text-[14px] animate-spin"
-          aria-hidden="true"
-        >
-          progress_activity
-        </span>
-        <span>Parsing…</span>
-      </StatusPill>
-    );
-  }
-  if (fb.status === 'error') {
-    return (
-      <StatusPill tone="danger">
-        <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
-          error
-        </span>
-        <span>Error</span>
-      </StatusPill>
-    );
-  }
-  if (fb.status === 'needs_review') {
-    return (
-      <StatusPill tone="warning">
-        <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
-          warning
-        </span>
-        <span>Needs review</span>
-      </StatusPill>
-    );
-  }
-  if (ds) {
-    if (ds.meta?.status === 'ai_extracted') {
-      return (
-        <StatusPill tone="info">
-          <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
-            auto_awesome
-          </span>
-          <span>AI-extracted</span>
-        </StatusPill>
-      );
-    }
-    return (
-      <StatusPill tone="success">
-        <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
-          check_circle
-        </span>
-        <span>{ds.isSample ? 'Sample Loaded' : 'Parsed locally'}</span>
-      </StatusPill>
-    );
-  }
-  return <StatusPill tone="neutral">Waiting</StatusPill>;
 }
 
 export function NewAuditWizardView({
@@ -512,8 +399,8 @@ export function NewAuditWizardView({
           sourceLabel: SOURCE_LABELS[source],
           rowCount: result.dataset.rows.length,
           parserMode: result.parserMode,
-          sheetName: result.activeSheet,
-          pageCount: result.pageCount,
+          ...(result.activeSheet ? { sheetName: result.activeSheet } : {}),
+          ...(result.pageCount !== undefined ? { pageCount: result.pageCount } : {}),
         }),
         result.usedAi ? 'security' : 'info'
       );
@@ -955,510 +842,58 @@ export function NewAuditWizardView({
         </p>
       </aside>
 
-      {/* 3-Step Sequential Stepper + Inline Prerequisite Checklist */}
-      <nav
-        aria-label="Audit wizard steps"
-        className="bg-light-surface border border-light-outline-variant rounded-lg p-gutter-md sm:p-gutter-lg flex flex-col gap-gutter-md"
-      >
-        <ol className="grid grid-cols-1 md:grid-cols-3 gap-gutter-sm sm:gap-gutter-md">
-          {[
-            {
-              num: 1 as const,
-              label: 'Upload 3 Sources',
-              done: step1Complete,
-              locked: false,
-              meta: step1Complete
-                ? '3 / 3 loaded'
-                : `${loadedList.length} / 3 loaded`,
-            },
-            {
-              num: 2 as const,
-              label: 'Column & Schema Mapping',
-              done: step2Complete,
-              locked: !step2Unlocked,
-              meta: !step2Unlocked
-                ? 'Locked · needs 3 files'
-                : hasCoreFields
-                ? `${mappedCount} / ${mappings.length} mapped`
-                : `Missing ${missingCoreFields.length} core`,
-            },
-            {
-              num: 3 as const,
-              label: 'Rules & Run Audit',
-              done: false,
-              locked: !step3Unlocked,
-              meta: !step1Complete
-                ? 'Locked · needs 3 files'
-                : !hasCoreFields
-                ? 'Locked · map core fields'
-                : 'Ready to execute',
-            },
-          ].map((step) => {
-            const isActive = activeStep === step.num && !step.locked;
-            const isDone = step.done;
-            return (
-              <li key={step.num}>
-                <button
-                  type="button"
-                  disabled={step.locked}
-                  onClick={() => {
-                    if (!step.locked) setActiveStep(step.num);
-                  }}
-                  aria-disabled={step.locked}
-                  className={`w-full flex items-center gap-gutter-md p-gutter-sm rounded border transition-colors duration-120 ease-out text-left ${
-                    step.locked
-                      ? 'bg-light-surface-container-low/60 border-light-outline-variant/80 opacity-65 cursor-not-allowed'
-                      : isActive
-                      ? 'bg-light-primary-container border-light-primary/40'
-                      : isDone
-                      ? 'bg-status-success-container/60 border-status-success/30 hover:bg-status-success-container'
-                      : 'bg-light-surface-container-low border-light-outline-variant hover:bg-light-surface-container'
-                  }`}
-                >
-                  <span
-                    className={`inline-flex items-center justify-center w-7 h-7 rounded-full font-label text-label-md shrink-0 ${
-                      step.locked
-                        ? 'bg-light-surface-container text-light-on-surface-variant'
-                        : isDone
-                        ? 'bg-status-success text-on-status-success'
-                        : isActive
-                        ? 'bg-light-primary text-light-on-primary'
-                        : 'bg-light-surface-container-high text-light-on-surface-variant'
-                    }`}
-                  >
-                    {step.locked ? (
-                      <span
-                        className="material-symbols-outlined text-[15px]"
-                        aria-hidden="true"
-                      >
-                        lock
-                      </span>
-                    ) : isDone ? (
-                      <span
-                        className="material-symbols-outlined text-[16px]"
-                        aria-hidden="true"
-                      >
-                        check
-                      </span>
-                    ) : (
-                      step.num
-                    )}
-                  </span>
-                  <div className="flex flex-col min-w-0">
-                    <span
-                      className={`font-label text-label-sm tabular-nums ${
-                        step.locked
-                          ? 'text-light-on-surface-variant'
-                          : isDone
-                          ? 'text-on-status-success-container'
-                          : isActive
-                          ? 'text-light-on-primary-container'
-                          : 'text-light-on-surface-variant'
-                      }`}
-                    >
-                      Step {step.num} · {step.meta}
-                    </span>
-                    <span
-                      className={`font-title text-title-md truncate ${
-                        step.locked
-                          ? 'text-light-on-surface-variant'
-                          : isActive
-                          ? 'text-light-on-primary-container'
-                          : 'text-light-on-surface'
-                      }`}
-                    >
-                      {step.label}
-                    </span>
-                  </div>
-                </button>
-              </li>
-            );
-          })}
-        </ol>
-
-        {/* Inline Prerequisite Checklist */}
-        <div
-          aria-live="polite"
-          className="pt-gutter-sm border-t border-light-outline-variant flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-gutter-sm sm:gap-gutter-lg text-[12px] font-body"
-        >
-          <span
-            className={`inline-flex items-center gap-1.5 ${
-              step1Complete
-                ? 'text-on-status-success-container'
-                : 'text-light-on-surface-variant'
-            }`}
-          >
-            <span
-              className="material-symbols-outlined text-[15px] shrink-0"
-              aria-hidden="true"
-            >
-              {step1Complete ? 'check_circle' : 'radio_button_unchecked'}
-            </span>
-            <span>
-              {step1Complete
-                ? 'All 3 source files uploaded'
-                : missingStep2Hint}
-            </span>
-          </span>
-
-          <span
-            className={`inline-flex items-center gap-1.5 ${
-              step2Complete
-                ? 'text-on-status-success-container'
-                : 'text-light-on-surface-variant'
-            }`}
-          >
-            <span
-              className="material-symbols-outlined text-[15px] shrink-0"
-              aria-hidden="true"
-            >
-              {step2Complete
-                ? 'check_circle'
-                : step2Unlocked
-                ? 'radio_button_unchecked'
-                : 'lock'}
-            </span>
-            <span>
-              {step2Complete
-                ? 'Required columns mapped (ID, Amount, Date)'
-                : step2Unlocked
-                ? `Map ${missingCoreFields.join(', ')} to unlock run`
-                : 'Core mapping unlocks after 3 files'}
-            </span>
-          </span>
-
-          <span
-            className={`inline-flex items-center gap-1.5 ${
-              step3Unlocked
-                ? 'text-light-primary font-label'
-                : 'text-light-on-surface-variant'
-            }`}
-          >
-            <span
-              className="material-symbols-outlined text-[15px] shrink-0"
-              aria-hidden="true"
-            >
-              {step3Unlocked ? 'play_circle' : 'lock'}
-            </span>
-            <span>
-              {step3Unlocked
-                ? 'Ready to run 3-way audit'
-                : 'Run button unlocks after Step 2'}
-            </span>
-          </span>
-        </div>
-      </nav>
+      {/* Step 3-Step Sequential Stepper + Inline Prerequisite Checklist */}
+      <WizardStepper
+        activeStep={activeStep}
+        onSelectStep={setActiveStep}
+        loadedCount={loadedList.length}
+        mappedCount={mappedCount}
+        totalMappings={mappings.length}
+        step1Complete={step1Complete}
+        step2Unlocked={step2Unlocked}
+        step2Complete={step2Complete}
+        step3Unlocked={step3Unlocked}
+        hasCoreFields={hasCoreFields}
+        missingCoreFields={missingCoreFields}
+        missingStep2Hint={missingStep2Hint}
+      />
 
       {/* Step 1: 3 Source Dropzones (completed cards collapse for shorter mobile scroll) */}
       <section
         aria-label="Upload 3 sources"
         className="grid grid-cols-1 lg:grid-cols-3 gap-gutter-md lg:gap-gutter-lg items-stretch"
       >
-        {dropzoneConfig.map((cfg) => {
-          const ds = datasets[cfg.source];
-          const fb = slotFeedback[cfg.source];
-          const isDrag = dragTarget === cfg.source;
-          const sheetNames = ds?.meta?.sheetNames ?? [];
-          const hasMultiSheets = sheetNames.length > 1;
-          const formatTag = ds?.meta?.format ?? (ds ? 'CSV' : undefined);
-          const pageCount = ds?.meta?.pageCount ?? fb.pageCount;
-          const hasIssue = fb.status === 'needs_review' || fb.status === 'error';
-          const isCompact =
-            Boolean(ds) && !fb.busy && !hasIssue && collapsedSources[cfg.source];
-
-          if (isCompact && ds) {
-            return (
-              <article
-                key={cfg.source}
-                className="bg-light-surface border border-status-success/35 rounded-lg p-gutter-md flex flex-col justify-between gap-gutter-sm"
-              >
-                <div className="flex items-start justify-between gap-gutter-sm">
-                  <div className="min-w-0">
-                    <span className="font-title text-title-md text-light-on-surface leading-snug block truncate">
-                      {cfg.title}
-                    </span>
-                    <span className="font-mono text-[11px] text-light-on-surface-variant break-all block mt-0.5">
-                      {ds.fileName}
-                    </span>
-                  </div>
-                  {renderSlotStatusPill(ds, fb)}
-                </div>
-
-                <div className="flex flex-wrap items-center justify-between gap-gutter-xs text-[12px] font-body text-light-on-surface-variant tabular-nums">
-                  <span>
-                    {ds.rows.length.toLocaleString()}{' '}
-                    {ds.rows.length === 1 ? 'row' : 'rows'} ·{' '}
-                    {formatFileSize(ds.sizeBytes)}
-                    {formatTag ? ` · ${formatTag}` : ''}
-                    {ds.meta?.activeSheet ? ` · ${ds.meta.activeSheet}` : ''}
-                  </span>
-                </div>
-
-                <div className="flex items-center justify-between gap-gutter-sm pt-gutter-xs border-t border-light-outline-variant/70">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setCollapsedSources((prev) => ({
-                        ...prev,
-                        [cfg.source]: false,
-                      }))
-                    }
-                    className="inline-flex items-center gap-1 font-label text-label-sm text-light-primary hover:underline"
-                  >
-                    <span
-                      className="material-symbols-outlined text-[15px]"
-                      aria-hidden="true"
-                    >
-                      swap_horiz
-                    </span>
-                    <span>Change / Expand</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const csvName = ds.fileName.replace(/\.[^.]+$/, '') + '.csv';
-                      downloadCsv(
-                        csvName,
-                        ds.headers,
-                        ds.rows.map((r) => ds.headers.map((h) => r[h] ?? ''))
-                      );
-                      onNotify('info', `Downloaded normalized ${csvName}`);
-                    }}
-                    className="inline-flex items-center gap-1 font-label text-label-sm text-light-on-surface-variant hover:text-light-primary"
-                  >
-                    <span
-                      className="material-symbols-outlined text-[15px]"
-                      aria-hidden="true"
-                    >
-                      download
-                    </span>
-                    <span>CSV</span>
-                  </button>
-                </div>
-              </article>
-            );
-          }
-
-          return (
-            <article
-              key={cfg.source}
-              className="h-full bg-light-surface border border-light-outline-variant rounded-lg p-gutter-lg sm:p-gutter-xl flex flex-col justify-between gap-gutter-md"
-            >
-              <div className="flex flex-col gap-gutter-xs">
-                <div className="flex items-start justify-between gap-gutter-sm">
-                  <span className="font-title text-title-md text-light-on-surface leading-snug">
-                    {cfg.title}
-                  </span>
-                  <div className="flex items-center gap-gutter-xs shrink-0">
-                    {renderSlotStatusPill(ds, fb)}
-                    {ds && !fb.busy && !hasIssue && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setCollapsedSources((prev) => ({
-                            ...prev,
-                            [cfg.source]: true,
-                          }))
-                        }
-                        aria-label={`Collapse ${cfg.title}`}
-                        className="inline-flex items-center justify-center w-6 h-6 rounded-sm text-light-on-surface-variant hover:bg-light-surface-container"
-                      >
-                        <span
-                          className="material-symbols-outlined text-[16px]"
-                          aria-hidden="true"
-                        >
-                          unfold_less
-                        </span>
-                      </button>
-                    )}
-                  </div>
-                </div>
-                <p className="font-body text-body-sm text-light-on-surface-variant">
-                  {cfg.subtitle}
-                </p>
-              </div>
-
-              <label
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  setDragTarget(cfg.source);
-                }}
-                onDragLeave={() => setDragTarget(null)}
-                onDrop={(e) => handleDrop(cfg.source, e)}
-                className={`border border-dashed rounded p-gutter-lg flex flex-col items-center justify-center text-center gap-gutter-xs cursor-pointer transition-colors duration-120 ease-out ${
-                  isDrag
-                    ? 'border-light-primary bg-light-primary-container'
-                    : fb.busy
-                    ? 'border-light-primary/60 bg-light-primary-container/30'
-                    : 'border-light-outline-variant bg-light-surface-container-low hover:border-light-primary'
-                }`}
-              >
-                <span
-                  className={`material-symbols-outlined text-headline-md ${
-                    fb.busy ? 'text-light-primary animate-pulse' : cfg.iconColor
-                  }`}
-                  aria-hidden="true"
-                >
-                  {fb.busy ? 'hourglass_top' : cfg.icon}
-                </span>
-                <span className="font-mono text-mono-sm text-light-on-surface break-all">
-                  {fb.busy
-                    ? `Reading ${fb.fileName ?? 'file'}…`
-                    : ds
-                    ? ds.fileName
-                    : 'Drop file or click to browse'}
-                </span>
-                <span className="font-body text-body-sm text-light-on-surface-variant tabular-nums">
-                  {ds
-                    ? `${ds.rows.length.toLocaleString()} ${
-                        ds.rows.length === 1 ? 'row' : 'rows'
-                      } · ${formatFileSize(ds.sizeBytes)}${
-                        formatTag ? ` · ${formatTag}` : ''
-                      }${
-                        pageCount
-                          ? ` · ${pageCount} ${pageCount === 1 ? 'page' : 'pages'}`
-                          : ''
-                      }`
-                    : byokReady
-                    ? 'Max 15 MB · AI OCR enabled'
-                    : 'Max 15 MB · Local parsing'}
-                </span>
-                <input
-                  type="file"
-                  accept={ACCEPTED_FILE_INPUT_TYPES}
-                  disabled={fb.busy}
-                  onChange={(e) => handleFileChange(cfg.source, e)}
-                  className="sr-only"
-                />
-              </label>
-
-              {/* Multi-Sheet Picker for Excel Workbooks */}
-              {hasMultiSheets && ds && (
-                <label className="flex flex-col gap-gutter-xs p-gutter-sm rounded bg-light-surface-container-low border border-light-outline-variant">
-                  <span className="font-label text-label-sm text-light-on-surface flex items-center gap-1">
-                    <span
-                      className="material-symbols-outlined text-[15px] text-light-primary"
-                      aria-hidden="true"
-                    >
-                      table_chart
-                    </span>
-                    <span>
-                      Worksheet ({sheetNames.length} sheets detected)
-                    </span>
-                  </span>
-                  <select
-                    aria-label={`Select worksheet for ${SOURCE_LABELS[cfg.source]}`}
-                    value={ds.meta?.activeSheet ?? sheetNames[0]}
-                    onChange={(e) =>
-                      void handleSheetChange(cfg.source, e.target.value)
-                    }
-                    className="w-full rounded-sm border border-light-outline-variant bg-light-surface px-gutter-sm py-1 font-body text-body-sm text-light-on-surface focus:border-light-primary focus:outline-none focus:ring-1 focus:ring-light-primary"
-                  >
-                    {sheetNames.map((name) => (
-                      <option key={name} value={name}>
-                        {name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
-
-              {/* Non-blocking Notice for needs_review or error */}
-              {hasIssue && fb.message && (
-                <div
-                  role="status"
-                  className={`rounded p-gutter-sm border flex flex-col gap-gutter-xs text-[12px] leading-snug ${
-                    fb.status === 'error'
-                      ? 'bg-status-danger-container border-light-outline-variant text-on-status-danger-container'
-                      : 'bg-status-warning-container border-light-outline-variant text-on-status-warning-container'
-                  }`}
-                >
-                  <p className="font-body text-pretty">
-                    {fb.fileName ? `${fb.fileName}: ` : ''}
-                    {fb.message}
-                  </p>
-                  <div className="flex flex-wrap items-center gap-gutter-sm pt-0.5">
-                    <button
-                      type="button"
-                      onClick={() => handleUseSampleForSlot(cfg.source)}
-                      className="font-label text-label-sm underline hover:opacity-80"
-                    >
-                      Use Sample Source
-                    </button>
-                    {fb.previewLines && fb.previewLines.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setPreviewModal({
-                            source: cfg.source,
-                            fileName: fb.fileName ?? 'Document',
-                            format: fb.format ?? 'FILE',
-                            message: fb.message ?? '',
-                            lines: fb.previewLines ?? [],
-                          })
-                        }
-                        className="font-label text-label-sm underline hover:opacity-80"
-                      >
-                        Preview Text
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setSlotFeedback((prev) => ({
-                          ...prev,
-                          [cfg.source]: EMPTY_SLOT_FEEDBACK,
-                        }))
-                      }
-                      className="font-label text-label-sm opacity-80 hover:opacity-100 ml-auto"
-                    >
-                      Dismiss
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {/* Footer metadata / Download normalized CSV */}
-              <div className="flex items-center justify-between gap-gutter-sm min-h-[20px]">
-                {ds?.meta?.activeSheet && !hasMultiSheets ? (
-                  <span className="font-mono text-[11px] text-light-on-surface-variant truncate">
-                    Sheet: {ds.meta.activeSheet}
-                  </span>
-                ) : ds?.meta?.parserMode === 'gemini_multimodal' ||
-                  ds?.meta?.parserMode === 'gemini_text' ? (
-                  <span className="font-mono text-[11px] text-light-primary truncate">
-                    Extracted via BYOK Gemini
-                  </span>
-                ) : (
-                  <span />
-                )}
-                {ds && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const csvName = ds.fileName.replace(/\.[^.]+$/, '') + '.csv';
-                      downloadCsv(
-                        csvName,
-                        ds.headers,
-                        ds.rows.map((r) => ds.headers.map((h) => r[h] ?? ''))
-                      );
-                      onNotify('info', `Downloaded normalized ${csvName}`);
-                    }}
-                    className="inline-flex items-center gap-gutter-xs font-label text-label-sm text-light-primary hover:underline shrink-0"
-                  >
-                    <span
-                      className="material-symbols-outlined text-title-md"
-                      aria-hidden="true"
-                    >
-                      download
-                    </span>
-                    <span>Export CSV</span>
-                  </button>
-                )}
-              </div>
-            </article>
-          );
-        })}
+        {dropzoneConfig.map((cfg) => (
+          <SourceDropzoneCard
+            key={cfg.source}
+            config={cfg}
+            dataset={datasets[cfg.source]}
+            feedback={slotFeedback[cfg.source]}
+            isDragActive={dragTarget === cfg.source}
+            isCollapsed={collapsedSources[cfg.source]}
+            byokReady={byokReady}
+            onSetCollapsed={(collapsed) =>
+              setCollapsedSources((prev) => ({
+                ...prev,
+                [cfg.source]: collapsed,
+              }))
+            }
+            onDragEnter={() => setDragTarget(cfg.source)}
+            onDragLeave={() => setDragTarget(null)}
+            onDrop={(e) => handleDrop(cfg.source, e)}
+            onFileChange={(e) => handleFileChange(cfg.source, e)}
+            onSheetChange={(sheetName) => void handleSheetChange(cfg.source, sheetName)}
+            onUseSample={() => handleUseSampleForSlot(cfg.source)}
+            onOpenPreview={(payload) => setPreviewModal(payload)}
+            onDismissFeedback={() =>
+              setSlotFeedback((prev) => ({
+                ...prev,
+                [cfg.source]: EMPTY_SLOT_FEEDBACK,
+              }))
+            }
+            onNotify={onNotify}
+          />
+        ))}
       </section>
 
       {/* Step 2: AI Column & Schema Normalization Table */}
@@ -2206,7 +1641,9 @@ export function NewAuditWizardView({
       <Modal
         open={Boolean(previewModal)}
         onClose={() => setPreviewModal(null)}
-        title={previewModal ? `${previewModal.fileName} (${previewModal.format})` : undefined}
+        {...(previewModal
+          ? { title: `${previewModal.fileName} (${previewModal.format})` }
+          : {})}
         titleId="preview-modal-title"
         subtitle={
           previewModal && (

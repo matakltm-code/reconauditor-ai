@@ -51,7 +51,7 @@ const HASH_TO_ROUTE: Record<string, RouteId> = {
 };
 
 function readInitialRoute(): RouteId {
-  const hash = window.location.hash.replace(/^#\/?/, '').split('?')[0].toLowerCase();
+  const hash = (window.location.hash.replace(/^#\/?/, '').split('?')[0] ?? '').toLowerCase();
   return HASH_TO_ROUTE[hash] ?? 'dashboard';
 }
 
@@ -118,7 +118,7 @@ export default function App() {
   const notify = useCallback(
     (tone: ToastTone, text: string, title?: string) => {
       const id = toastCounter.current++;
-      setToast({ id, tone, text, title });
+      setToast({ id, tone, text, ...(title !== undefined ? { title } : {}) });
       if (toastTimer.current) window.clearTimeout(toastTimer.current);
       toastTimer.current = window.setTimeout(() => {
         setToast((cur) => (cur?.id === id ? null : cur));
@@ -331,7 +331,7 @@ export default function App() {
       const kept = prev.filter((b) => !sampleIds.has(b.id));
       return [...sampleBatches, ...kept];
     });
-    setActiveBatchId(sampleBatches[0].id);
+    setActiveBatchId(sampleBatches[0]?.id ?? '');
     setSettings((prev) => ({ ...prev, demoMode: true }));
     setLogs((prev) => [
       {
@@ -428,7 +428,7 @@ export default function App() {
     }));
     const freshLogs = createInitialLogs();
     setBatches(freshBatches);
-    setActiveBatchId(freshBatches[0].id);
+    setActiveBatchId(freshBatches[0]?.id ?? '');
     setSettings((prev) => ({ ...prev, demoMode: true }));
     setLogs([
       {

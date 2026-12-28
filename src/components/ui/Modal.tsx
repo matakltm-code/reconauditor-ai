@@ -65,8 +65,9 @@ export function Modal({
     const focusFirst = () => {
       if (!panel) return;
       const focusables = panel.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR);
-      if (focusables.length > 0) {
-        focusables[0].focus();
+      const firstFocusable = focusables[0];
+      if (firstFocusable) {
+        firstFocusable.focus();
       } else {
         panel.focus();
       }
@@ -93,6 +94,12 @@ export function Modal({
       const first = focusables[0];
       const last = focusables[focusables.length - 1];
       const active = document.activeElement;
+
+      if (!first || !last) {
+        e.preventDefault();
+        panel.focus();
+        return;
+      }
 
       if (e.shiftKey) {
         if (active === first || !panel.contains(active)) {

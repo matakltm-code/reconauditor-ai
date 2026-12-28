@@ -10,6 +10,14 @@
 
 It reconciles transactions across three settlement sources — **Internal Ledger**, **Payment Processor** (Stripe, Chapa, Telebirr, CBEBirr), and **Batched Bank Statements** (Chase, Commercial Bank of Ethiopia, Mercury, etc.) — completely inside the browser, with optional Bring-Your-Own-Key (BYOK) Gemini schema normalization and anomaly explanations.
 
+### Preview & Demo Walkthrough *(Synthetic Data Only)*
+
+> Add captured assets under `docs/images/` using **synthetic Demo Mode data only**—never real bank statements, customer PII, or API keys.
+
+- **30s Demo GIF:** `docs/images/demo-walkthrough.gif` *(Placeholder — record: Empty State → Load Sample Demo → 3-Way Wizard → Multi-Currency Results → Exception Triage)*
+- **Desktop Dashboard Screenshot:** `docs/images/desktop-dashboard.png` *(1280×800)*
+- **Mobile Exceptions Screenshot:** `docs/images/mobile-exceptions.png` *(390×844 — showing bottom-nav clearance)*
+
 ---
 
 ## Table of Contents
@@ -159,7 +167,13 @@ All financial matching runs locally inside [`src/lib/reconciliation.ts`](./src/l
 - **Formula-safe CSV exports.** Exported CSV reports neutralize non-numeric spreadsheet formulas starting with `=`, `+`, `-`, `@`, tab, or carriage return.
 - **Safe fallbacks.** Live Gemini calls use request timeouts, retry handling for transient `429`/`5xx` responses, and fenced JSON extraction, falling back transparently to deterministic heuristics when unavailable.
 
-Read [`SECURITY.md`](./SECURITY.md) for vulnerability reporting instructions.
+Before making a private fork or clone public, verify git history contains no accidental secrets or personal details:
+
+```bash
+git log --all -p | grep -iE 'AIza[0-9A-Za-z_-]{10,}|sk-[A-Za-z0-9]{16,}|BEGIN PRIVATE KEY'
+```
+
+Read [`SECURITY.md`](./SECURITY.md) for vulnerability reporting instructions and [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md) for the full client-only data-flow diagram.
 
 ---
 
@@ -167,13 +181,20 @@ Read [`SECURITY.md`](./SECURITY.md) for vulnerability reporting instructions.
 
 ```text
 .
-├── .github/workflows/ci.yml      # Typecheck, tests, and production build workflow
-├── docs/improvements.md          # Codebase audit and launch improvement plan
+├── .github/
+│   ├── ISSUE_TEMPLATE/           # Structured bug report & feature request forms
+│   ├── workflows/ci.yml          # Typecheck, tests, and production build workflow
+│   ├── PULL_REQUEST_TEMPLATE.md
+│   └── dependabot.yml            # Weekly npm & GitHub Actions dependency updates
+├── docs/
+│   ├── ARCHITECTURE.md           # Client-only architecture & security boundary
+│   └── improvements.md           # Codebase audit and launch improvement plan
 ├── public/og-preview.png         # 1200×630 social preview card
 ├── sample-data/                  # Synthetic CSV datasets for immediate testing
 ├── src/
 │   ├── components/
 │   │   ├── ui/                   # Reusable Button, Card, ConfirmDialog, EmptyState, Modal, PageHeader, SegmentedTabs
+│   │   ├── wizard/               # Modular WizardStepper, SourceDropzoneCard, wizardHelpers
 │   │   ├── ErrorBoundary.tsx     # Graceful runtime recovery UI
 │   │   ├── Footer.tsx            # License, version, and About trigger
 │   │   ├── PreviousAuditsDrawer.tsx
@@ -201,7 +222,11 @@ Read [`SECURITY.md`](./SECURITY.md) for vulnerability reporting instructions.
 │   ├── main.tsx                  # App entrypoint wrapped in ErrorBoundary
 │   └── types.ts                  # Shared TypeScript domain interfaces
 ├── tests/                        # Node test runner unit test suites
+├── biome.json                    # Biome lint & formatting config
+├── playwright.config.ts          # Desktop/mobile E2E test scaffolding
+├── vitest.config.ts              # 100% coverage threshold scaffolding
 ├── CHANGELOG.md
+├── CODE_OF_CONDUCT.md
 ├── CONTRIBUTING.md
 ├── LICENSE
 ├── README.md
@@ -215,7 +240,7 @@ Read [`SECURITY.md`](./SECURITY.md) for vulnerability reporting instructions.
 | Command | Description |
 | :--- | :--- |
 | `npm run dev` | Start the Vite development server on port `3000` |
-| `npm run typecheck` | Run TypeScript type checking (`tsc --noEmit`) |
+| `npm run typecheck` | Run TypeScript type checking (`tsc --noEmit` with max strictness enabled) |
 | `npm run lint` | Alias for `tsc --noEmit` |
 | `npm test` | Run unit tests via Node test runner and `tsx` |
 | `npm run check` | Run lint, unit tests, and production build together |
@@ -227,10 +252,14 @@ Read [`SECURITY.md`](./SECURITY.md) for vulnerability reporting instructions.
 
 ## Roadmap
 
-- [ ] Enable full maximum TypeScript strictness flags and ESLint/Biome linting (see [`docs/improvements.md`](./docs/improvements.md))
-- [ ] Expand automated unit, component, and Playwright E2E coverage to 100%
-- [ ] Implement dedicated `payout_batch` aggregation matching branch
-- [ ] Decompose `NewAuditWizardView.tsx` into modular step components
+- [x] Enable full maximum TypeScript strictness flags in `tsconfig.json` (0 errors)
+- [x] Implement dedicated `payout_batch` aggregation matching branch with missing-`batchId` fallback
+- [x] Upgrade DOCX multi-table merging and PDF per-page header/footer deduplication
+- [x] Extract `WizardStepper`, `SourceDropzoneCard`, and `wizardHelpers` from `NewAuditWizardView.tsx`
+- [x] Add open-source governance files (`CODE_OF_CONDUCT.md`, issue/PR templates, Dependabot, `docs/ARCHITECTURE.md`)
+- [x] Scaffold `biome.json`, `vitest.config.ts`, and `playwright.config.ts`
+- [ ] Install Biome / Vitest / Playwright packages and expand automated unit, component, and E2E coverage to 100%
+- [ ] Capture desktop/mobile screenshots and 30s Demo Mode walkthrough GIF under `docs/images/`
 - [ ] Configurable per-channel contracted fee rate editor in Workspace Settings
 - [ ] Multi-currency FX conversion rules inside the matching engine
 

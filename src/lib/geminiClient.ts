@@ -463,7 +463,11 @@ function parseExtractionPayload(
   }
 
   if (normalizedRows.length === 0 || orderedHeaders.length === 0) return null;
-  return { headers: orderedHeaders, rows: normalizedRows, pageCount };
+  return {
+    headers: orderedHeaders,
+    rows: normalizedRows,
+    ...(pageCount !== undefined ? { pageCount } : {}),
+  };
 }
 
 /**
@@ -557,7 +561,7 @@ Rules:
       ok: true,
       headers: payload.headers,
       rows: payload.rows,
-      pageCount: payload.pageCount,
+      ...(payload.pageCount !== undefined ? { pageCount: payload.pageCount } : {}),
       latencyMs: res.latencyMs,
       notice: `Extracted ${payload.rows.length} rows via Gemini (${GEMINI_MODEL}) in ${res.latencyMs}ms.`,
     };
@@ -654,8 +658,7 @@ function sanitizeAutofillValue(field: WizardAutofillField, raw: string): string 
     .trim();
 
   if (field === 'batchId') {
-    const cleaned = unwrapped
-      .split('\n')[0]
+    const cleaned = (unwrapped.split('\n')[0] ?? '')
       .trim()
       .toUpperCase()
       .replace(/[^A-Z0-9_-]+/g, '-')

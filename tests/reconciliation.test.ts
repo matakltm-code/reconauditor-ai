@@ -27,8 +27,8 @@ describe('parseCsvText', () => {
     const dataset = parseCsvText(csv, 'ledger', 'test.csv');
     assert.deepEqual(dataset.headers, ['txn_id', 'description', 'amount']);
     assert.equal(dataset.rows.length, 2);
-    assert.equal(dataset.rows[0].description, 'Card, "Stripe"');
-    assert.equal(dataset.rows[1].amount, '45.00');
+    assert.equal(dataset.rows[0]?.['description'], 'Card, "Stripe"');
+    assert.equal(dataset.rows[1]?.['amount'], '45.00');
   });
 
   it('returns empty structure for blank input', () => {
@@ -647,6 +647,103 @@ describe('multi-channel 3-way matching fixes', () => {
     assert.equal(refund.delta, -40);
     assert.ok(fee && fee.category === 'fee_mismatch');
     assert.equal(fee.delta, -2);
+  });
+
+  it('aggregates rows by payout_batch + currency and catches batch-level deposit variances', () => {
+    const ledger = parseCsvText(
+      [
+        'txn_id,batch_id,gross_amount,settlement_date,channel,currency,status',
+        'TXN-B1,BATCH-10,100.00,2026-12-10,Stripe,USD,Captured',
+        'TXN-B2,BATCH-10,200.00,2026-12-10,Stripe,USD,Captured',
+        'TXN-B3,BATCH-20,150.00,2026-12-10,Stripe,USD,Captured',
+        'TXN-B4,BATCH-20,50.00,2026-12-10,Stripe,USD,Captured',
+      ].join('\n'),
+      'ledger',
+      'ledger.csv'
+    );
+    const processor = parseCsvText(
+      [
+        'txn_id,batch_id,gross_amount,processor_fee,net_amount,settlement_date,channel,currency,status',
+        'STR-B1,BATCH-10,100.00,2.90,97.10,2026-12-10,Stripe,USD,Settled',
+        'STR-B2,BATCH-10,200.00,5.80,194.20,2026-12-10,Stripe,USD,Settled',
+        'STR-B3,BATCH-20,150.00,4.35,145.65,2026-12-10,Stripe,USD,Settled',
+        'STR-B4,BATCH-20,50.00,1.45,48.55,2026-12-10,Stripe,USD,Settled',
+      ].join('\n'),
+      'processor',
+      'processor.csv'
+    );
+    const bank = parseCsvText(
+      [
+        'batch_id,settlement_date,net_amount,currency,channel,status',
+        'BATCH-10,2026-12-11,291.30,USD,Chase,Cleared',
+        'BATCH-20,2026-12-11,174.20,USD,Chase,Cleared',
+      ].join('\n'),
+      'bank',
+      'bank.csv'
+    );
+    const mappings = inferCanonicalMappings([ledger, processor, bank]);
+    const batch = runThreeWayReconciliation({
+      batchId: 'BATCH-AGG-1',
+      title: 'Payout Batch Aggregation',
+      ledger,
+      processor,
+      bank,
+      mappings,
+      rules: {
+        primaryKeyStrategy: 'payout_batch',
+        amountTolerance: 0.05,
+        dateWindowDays: 2,
+        feeVariancePct: 0.25,
+      },
+    });
+
+    // BATCH-10 (2 rows) matches cleanly; BATCH-20 (2 rows) has -$20.00 net shortfall
+    assert.equal(batch.ledgerRows, 4);
+    assert.equal(batch.matchedCount, 2);
+    assert.equal(batch.ledgerExceptionsCount, 2);
+    assert.equal(batch.matchedCount + (batch.ledgerExceptionsCount ?? 0), batch.ledgerRows);
+    assert.equal(batch.exceptions.length, 1);
+    const exc = batch.exceptions[0];
+    assert.ok(exc);
+    assert.equal(exc.referenceId, 'BATCH-20');
+    assert.equal(exc.delta, -20);
+  });
+
+  it('gracefully falls back to row-level matching when payout_batch is selected but batch_id is absent', () => {
+    const ledger = parseCsvText(
+      'txn_id,gross_amount,settlement_date,channel,currency,status\nTXN-NO-BATCH,100.00,2026-12-10,Stripe,USD,Captured',
+      'ledger',
+      'ledger.csv'
+    );
+    const processor = parseCsvText(
+      'txn_id,gross_amount,processor_fee,net_amount,settlement_date,channel,currency,status\nTXN-NO-BATCH,100.00,2.90,97.10,2026-12-10,Stripe,USD,Settled',
+      'processor',
+      'processor.csv'
+    );
+    const bank = parseCsvText(
+      'settlement_date,net_amount,currency,narration,status\n2026-12-11,97.10,USD,"Stripe TXN-NO-BATCH",Cleared',
+      'bank',
+      'bank.csv'
+    );
+    const mappings = inferCanonicalMappings([ledger, processor, bank]);
+    const batch = runThreeWayReconciliation({
+      batchId: 'BATCH-FALLBACK-1',
+      title: 'Missing Batch ID Fallback',
+      ledger,
+      processor,
+      bank,
+      mappings,
+      rules: {
+        primaryKeyStrategy: 'payout_batch',
+        amountTolerance: 0.05,
+        dateWindowDays: 2,
+        feeVariancePct: 0.25,
+      },
+    });
+
+    assert.equal(batch.status, 'completed');
+    assert.equal(batch.matchedCount, 1);
+    assert.equal(batch.exceptions.length, 0);
   });
 });
 

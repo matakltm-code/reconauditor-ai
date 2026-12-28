@@ -136,12 +136,17 @@ export function parseCsvText(
     };
   }
 
-  const headers = rawRows[0].map((h, idx) => h || `col_${idx + 1}`);
+  const firstHeaderRow = rawRows[0] ?? [];
+  const headers = firstHeaderRow.map((h, idx) => h || `col_${idx + 1}`);
   const rows: Record<string, string>[] = [];
   for (let r = 1; r < rawRows.length; r++) {
+    const rawRow = rawRows[r];
+    if (!rawRow) continue;
     const obj: Record<string, string> = {};
     for (let c = 0; c < headers.length; c++) {
-      obj[headers[c]] = rawRows[r][c] ?? '';
+      const header = headers[c];
+      if (!header) continue;
+      obj[header] = rawRow[c] ?? '';
     }
     rows.push(obj);
   }
@@ -222,7 +227,10 @@ export function inferCanonicalMappings(datasets: CsvDataset[]): ColumnMapping[] 
   for (const ds of datasets) {
     for (const header of ds.headers) {
       const sampleValue =
-        ds.rows.find((r) => r[header] && r[header].trim().length > 0)?.[header] ?? '';
+        ds.rows.find((r) => {
+          const val = r[header];
+          return typeof val === 'string' && val.trim().length > 0;
+        })?.[header] ?? '';
       let matchedField: CanonicalField = 'ignore';
       let confidence = 62;
 
@@ -319,7 +327,7 @@ function normalizeDate(raw: string | undefined): string {
   if (!raw) return '2026-12-18';
   const trimmed = raw.trim();
   const isoMatch = trimmed.match(/^(\d{4}-\d{2}-\d{2})/);
-  if (isoMatch) return isoMatch[1];
+  if (isoMatch && isoMatch[1]) return isoMatch[1];
   const parsed = new Date(trimmed);
   if (Number.isNaN(parsed.getTime())) return trimmed;
   const pad = (n: number) => String(n).padStart(2, '0');
@@ -550,6 +558,7 @@ function mapRowsForSource(
   const normalized: NormalizedRow[] = [];
   for (let rowIdx = 0; rowIdx < ds.rows.length; rowIdx++) {
     const raw = ds.rows[rowIdx];
+    if (!raw) continue;
     const rawTxn = fieldMap.transaction_id ? raw[fieldMap.transaction_id] : '';
     const rawAltTxn = altTxnHeader ? raw[altTxnHeader] : '';
     const rawLedgerRef = ledgerRefHeader ? raw[ledgerRefHeader] : '';
@@ -772,8 +781,12 @@ export function runThreeWayReconciliation(
     );
     for (const bk of batchKeys) {
       const hits = bankByBatch.get(bk);
-      if (hits && hits.length > 0) {
-        return { row: bankRows[hits[0]], index: hits[0] };
+      const firstHit = hits?.[0];
+      if (firstHit !== undefined) {
+        const hitRow = bankRows[firstHit];
+        if (hitRow) {
+          return { row: hitRow, index: firstHit };
+        }
       }
     }
 
@@ -793,11 +806,16 @@ export function runThreeWayReconciliation(
 
     for (const tok of candidateTokens) {
       const hits = bankByToken.get(tok);
-      if (hits && hits.length > 0) {
+      const firstHit = hits?.[0];
+      if (hits && firstHit !== undefined) {
         // Prefer same-currency bank hit if multiple exist
         const sameCcyIdx =
-          hits.find((idx) => bankRows[idx].currency === lRow.currency) ?? hits[0];
-        return { row: bankRows[sameCcyIdx], index: sameCcyIdx };
+          hits.find((idx) => bankRows[idx]?.currency === lRow.currency) ??
+          firstHit;
+        const hitRow = bankRows[sameCcyIdx];
+        if (hitRow) {
+          return { row: hitRow, index: sameCcyIdx };
+        }
       }
     }
 
@@ -806,7 +824,7 @@ export function runThreeWayReconciliation(
     const refDate = pMatch ? pMatch.date : lRow.date;
     for (let idx = 0; idx < bankRows.length; idx++) {
       const b = bankRows[idx];
-      if (usedBankIndices.has(idx)) continue;
+      if (!b || usedBankIndices.has(idx)) continue;
       if (b.currency !== lRow.currency) continue;
       if (
         Math.abs(b.netAmount - targetAmt) <= rules.amountTolerance &&
@@ -819,8 +837,386 @@ export function runThreeWayReconciliation(
     return null;
   };
 
+  // Optional payout_batch aggregation branch:
+  // Groups ledger, processor, and bank rows by (batchId, currency) when batch IDs exist.
+  // Any ledger rows without a batchId gracefully fall through to row-level matching below.
+  const handledLedgerIndices = new Set<number>();
+  if (rules.primaryKeyStrategy === 'payout_batch') {
+    const ledgerBatches = new Map<
+      string,
+      { batchKey: string; currency: CurrencyCode; indices: number[] }
+    >();
+    ledgerRows.forEach((row, idx) => {
+      if (!row.batchId) return;
+      const mapKey = `${row.currency}::${row.batchId}`;
+      const existing = ledgerBatches.get(mapKey);
+      if (existing) {
+        existing.indices.push(idx);
+      } else {
+        ledgerBatches.set(mapKey, {
+          batchKey: row.batchId,
+          currency: row.currency,
+          indices: [idx],
+        });
+      }
+    });
+
+    for (const group of ledgerBatches.values()) {
+      const groupLedger = group.indices
+        .map((idx) => ledgerRows[idx])
+        .filter((r): r is NormalizedRow => Boolean(r));
+      if (groupLedger.length === 0) continue;
+
+      const matchingProcIndices = procRows
+        .map((pr, idx) => ({ pr, idx }))
+        .filter(
+          ({ pr, idx }) =>
+            !usedProcIndices.has(idx) &&
+            pr.currency === group.currency &&
+            pr.batchId === group.batchKey
+        )
+        .map(({ idx }) => idx);
+
+      // If no processor rows share this batchId, fall back to row-level matching for these rows
+      if (matchingProcIndices.length === 0) continue;
+
+      const matchingBankIndices = bankRows
+        .map((br, idx) => ({ br, idx }))
+        .filter(
+          ({ br, idx }) =>
+            !usedBankIndices.has(idx) &&
+            br.currency === group.currency &&
+            (br.batchId === group.batchKey || br.tokens.includes(group.batchKey))
+        )
+        .map(({ idx }) => idx);
+
+      const groupProc = matchingProcIndices
+        .map((idx) => procRows[idx])
+        .filter((r): r is NormalizedRow => Boolean(r));
+      const groupBank = matchingBankIndices
+        .map((idx) => bankRows[idx])
+        .filter((r): r is NormalizedRow => Boolean(r));
+
+      group.indices.forEach((idx) => handledLedgerIndices.add(idx));
+      matchingProcIndices.forEach((idx) => usedProcIndices.add(idx));
+      matchingBankIndices.forEach((idx) => usedBankIndices.add(idx));
+
+      const acc = getCurrencyAcc(group.currency);
+      const ledgerGross = round2(
+        groupLedger.reduce((sum, r) => sum + r.grossAmount, 0)
+      );
+      const procGross = round2(
+        groupProc.reduce((sum, r) => sum + r.grossAmount, 0)
+      );
+      const procFee = round2(groupProc.reduce((sum, r) => sum + r.fee, 0));
+      const procNet = round2(
+        groupProc.reduce((sum, r) => sum + r.netAmount, 0)
+      );
+      const expectedBatchFee = round2(
+        groupProc.reduce(
+          (sum, r, i) =>
+            sum +
+            (r.expectedFee > 0
+              ? r.expectedFee
+              : (groupLedger[i]?.expectedFee ?? 0) > 0
+              ? (groupLedger[i]?.expectedFee ?? 0)
+              : round2(r.grossAmount * getExpectedFeeRate(r.channel))),
+          0
+        )
+      );
+      const bankNet = round2(
+        groupBank.reduce((sum, r) => sum + r.netAmount, 0)
+      );
+      const latestLedgerDate =
+        groupLedger.map((r) => r.date).sort().reverse()[0] ?? '2026-12-18';
+      const latestProcDate =
+        groupProc.map((r) => r.date).sort().reverse()[0] ?? latestLedgerDate;
+      const latestBankDate =
+        groupBank.map((r) => r.date).sort().reverse()[0] ?? latestProcDate;
+      const channelLabel =
+        Array.from(new Set(groupProc.map((r) => r.channel).filter(Boolean))).join(
+          ' + '
+        ) ||
+        groupLedger[0]?.channel ||
+        'Gateway';
+      const bankChannelLabel = groupBank[0]?.channel || 'Bank';
+
+      acc.ledgerRows += groupLedger.length;
+      acc.totalProcessed = round2(acc.totalProcessed + ledgerGross);
+
+      if (groupBank.length === 0) {
+        acc.unmatchedDelta = round2(acc.unmatchedDelta + procNet);
+        acc.exceptionCount++;
+        acc.ledgerExceptionsCount += groupLedger.length;
+        exceptions.push({
+          id: `exc-${batchId}-${exceptions.length + 1}`,
+          batchId,
+          referenceId: group.batchKey,
+          channel: channelLabel,
+          dateLabel: formatMonthDay(latestProcDate),
+          isoDate: latestProcDate,
+          category: 'unmatched_deposit',
+          delta: -round2(procNet),
+          status: 'open',
+          currency: group.currency,
+          aiNote: `Payout batch ${group.batchKey} aggregates ${groupLedger.length} ledger rows (${group.currency} ${ledgerGross.toFixed(
+            2
+          )}) and ${groupProc.length} processor rows (${group.currency} ${procNet.toFixed(
+            2
+          )} net), but no matching bank deposit cleared within ±${rules.dateWindowDays} days.`,
+          resolutionNote: '',
+          ledger: {
+            present: true,
+            amount: ledgerGross,
+            secondaryLine: `${groupLedger.length} rows · ${latestLedgerDate}`,
+            statusLine: 'Batch grouped',
+            statusTone: 'success',
+            date: latestLedgerDate,
+            reference: group.batchKey,
+          },
+          processor: {
+            present: true,
+            amount: procNet,
+            secondaryLine: `${groupProc.length} rows · Fee ${procFee.toFixed(2)}`,
+            statusLine: 'Awaiting bank deposit',
+            statusTone: 'warning',
+            date: latestProcDate,
+            fee: procFee,
+          },
+          bank: {
+            present: false,
+            amount: 0,
+            secondaryLine: 'No matching batch deposit',
+            statusLine: 'Missing in bank feed',
+            statusTone: 'danger',
+          },
+        });
+        continue;
+      }
+
+      const bankHasPending = groupBank.some((b) =>
+        b.status.toLowerCase().includes('pending')
+      );
+      const dateLag = daysBetween(latestProcDate, latestBankDate);
+      const netDiff = round2(bankNet - procNet);
+      const grossDiff = round2(procGross - ledgerGross);
+      const feeDiff = round2(procFee - expectedBatchFee);
+      const feePctVariance =
+        procGross > 0 ? Math.abs(feeDiff / procGross) * 100 : 0;
+
+      if (Math.abs(grossDiff) > rules.amountTolerance) {
+        acc.unmatchedDelta = round2(acc.unmatchedDelta + Math.abs(grossDiff));
+        acc.exceptionCount++;
+        acc.ledgerExceptionsCount += groupLedger.length;
+        exceptions.push({
+          id: `exc-${batchId}-${exceptions.length + 1}`,
+          batchId,
+          referenceId: group.batchKey,
+          channel: channelLabel,
+          dateLabel: formatMonthDay(latestProcDate),
+          isoDate: latestProcDate,
+          category: grossDiff < 0 ? 'partial_refund' : 'duplicate',
+          delta: grossDiff,
+          status: 'open',
+          currency: group.currency,
+          aiNote: `Payout batch ${group.batchKey} gross mismatch: ${groupLedger.length} ledger rows total ${group.currency} ${ledgerGross.toFixed(
+            2
+          )} vs ${groupProc.length} processor rows totaling ${group.currency} ${procGross.toFixed(
+            2
+          )} (delta ${grossDiff.toFixed(2)}).`,
+          resolutionNote: '',
+          ledger: {
+            present: true,
+            amount: ledgerGross,
+            secondaryLine: `${groupLedger.length} rows · ${latestLedgerDate}`,
+            statusLine: 'Batch total',
+            statusTone: 'info',
+            date: latestLedgerDate,
+            reference: group.batchKey,
+          },
+          processor: {
+            present: true,
+            amount: procNet,
+            secondaryLine: `${groupProc.length} rows · Gross ${procGross.toFixed(2)}`,
+            statusLine: grossDiff < 0 ? 'Shortfall detected' : 'Over-reported gross',
+            statusTone: grossDiff < 0 ? 'warning' : 'danger',
+            date: latestProcDate,
+            fee: procFee,
+          },
+          bank: {
+            present: true,
+            amount: bankNet,
+            secondaryLine: `${groupBank.length} deposit(s) · ${latestBankDate}`,
+            statusLine: `Status: ${groupBank[0]?.status ?? 'Cleared'}`,
+            statusTone: 'info',
+            date: latestBankDate,
+          },
+        });
+        continue;
+      }
+
+      if (Math.abs(netDiff) > rules.amountTolerance) {
+        acc.unmatchedDelta = round2(acc.unmatchedDelta + Math.abs(netDiff));
+        acc.exceptionCount++;
+        acc.ledgerExceptionsCount += groupLedger.length;
+        exceptions.push({
+          id: `exc-${batchId}-${exceptions.length + 1}`,
+          batchId,
+          referenceId: group.batchKey,
+          channel: channelLabel,
+          dateLabel: formatMonthDay(latestBankDate),
+          isoDate: latestBankDate,
+          category: netDiff < 0 ? 'partial_refund' : 'unmatched_deposit',
+          delta: netDiff,
+          status: 'open',
+          currency: group.currency,
+          aiNote: `Payout batch ${group.batchKey} net deposit mismatch: bank credited ${group.currency} ${bankNet.toFixed(
+            2
+          )} vs aggregated processor net ${group.currency} ${procNet.toFixed(
+            2
+          )} (delta ${netDiff.toFixed(2)}).`,
+          resolutionNote: '',
+          ledger: {
+            present: true,
+            amount: ledgerGross,
+            secondaryLine: `${groupLedger.length} rows · ${latestLedgerDate}`,
+            statusLine: 'Batch total',
+            statusTone: 'success',
+            date: latestLedgerDate,
+            reference: group.batchKey,
+          },
+          processor: {
+            present: true,
+            amount: procNet,
+            secondaryLine: `${groupProc.length} rows · Fee ${procFee.toFixed(2)}`,
+            statusLine: 'Expected net payout',
+            statusTone: 'info',
+            date: latestProcDate,
+            fee: procFee,
+          },
+          bank: {
+            present: true,
+            amount: bankNet,
+            secondaryLine: `${bankChannelLabel} · ${latestBankDate}`,
+            statusLine: 'Deposit variance',
+            statusTone: 'warning',
+            date: latestBankDate,
+          },
+        });
+        continue;
+      }
+
+      if (
+        procFee > 0 &&
+        Math.abs(feeDiff) > rules.amountTolerance &&
+        feePctVariance > rules.feeVariancePct
+      ) {
+        acc.feeVariance = round2(acc.feeVariance + Math.abs(feeDiff));
+        acc.exceptionCount++;
+        acc.ledgerExceptionsCount += groupLedger.length;
+        exceptions.push({
+          id: `exc-${batchId}-${exceptions.length + 1}`,
+          batchId,
+          referenceId: group.batchKey,
+          channel: channelLabel,
+          dateLabel: formatMonthDay(latestProcDate),
+          isoDate: latestProcDate,
+          category: 'fee_mismatch',
+          delta: -feeDiff,
+          status: 'open',
+          currency: group.currency,
+          aiNote: `Payout batch ${group.batchKey} matched bank deposit (${group.currency} ${bankNet.toFixed(
+            2
+          )}), but aggregated fee ${procFee.toFixed(
+            2
+          )} differs from expected ${expectedBatchFee.toFixed(2)} by ${feeDiff.toFixed(
+            2
+          )} (${feePctVariance.toFixed(2)}% > ${rules.feeVariancePct.toFixed(2)}%).`,
+          resolutionNote: '',
+          ledger: {
+            present: true,
+            amount: ledgerGross,
+            secondaryLine: `${groupLedger.length} rows · ${latestLedgerDate}`,
+            statusLine: 'Batch total',
+            statusTone: 'success',
+            date: latestLedgerDate,
+            reference: group.batchKey,
+          },
+          processor: {
+            present: true,
+            amount: procNet,
+            secondaryLine: `Fee ${procFee.toFixed(2)} (Expected ${expectedBatchFee.toFixed(2)})`,
+            statusLine: 'Batch fee variance',
+            statusTone: 'warning',
+            date: latestProcDate,
+            fee: procFee,
+          },
+          bank: {
+            present: true,
+            amount: bankNet,
+            secondaryLine: `${bankChannelLabel} · ${latestBankDate}`,
+            statusLine: `Status: ${groupBank[0]?.status ?? 'Cleared'}`,
+            statusTone: 'success',
+            date: latestBankDate,
+          },
+        });
+        continue;
+      }
+
+      if (bankHasPending || dateLag > rules.dateWindowDays) {
+        acc.exceptionCount++;
+        acc.ledgerExceptionsCount += groupLedger.length;
+        exceptions.push({
+          id: `exc-${batchId}-${exceptions.length + 1}`,
+          batchId,
+          referenceId: group.batchKey,
+          channel: bankChannelLabel,
+          dateLabel: formatMonthDay(latestBankDate),
+          isoDate: latestBankDate,
+          category: 'pending_bank_batch',
+          delta: bankNet,
+          status: 'open',
+          currency: group.currency,
+          aiNote: `Payout batch ${group.batchKey} (${group.currency} ${bankNet.toFixed(
+            2
+          )}) is pending or settled ${dateLag}d after processor date (limit ±${rules.dateWindowDays} days).`,
+          resolutionNote: '',
+          ledger: {
+            present: true,
+            amount: ledgerGross,
+            secondaryLine: `${groupLedger.length} rows · ${latestLedgerDate}`,
+            statusLine: 'Batch total',
+            statusTone: 'success',
+          },
+          processor: {
+            present: true,
+            amount: procNet,
+            secondaryLine: `${groupProc.length} rows · Fee ${procFee.toFixed(2)}`,
+            statusLine: 'Settled',
+            statusTone: 'success',
+            fee: procFee,
+          },
+          bank: {
+            present: true,
+            amount: bankNet,
+            secondaryLine: `${latestBankDate} (${dateLag}d lag)`,
+            statusLine: bankHasPending ? 'Status: Pending' : 'Window exceeded',
+            statusTone: 'info',
+            date: latestBankDate,
+          },
+        });
+        continue;
+      }
+
+      acc.matchedCount += groupLedger.length;
+      acc.matchedVolume = round2(acc.matchedVolume + ledgerGross);
+    }
+  }
+
   for (let i = 0; i < ledgerRows.length; i++) {
+    if (handledLedgerIndices.has(i)) continue;
     const lRow = ledgerRows[i];
+    if (!lRow) continue;
     const acc = getCurrencyAcc(lRow.currency);
     acc.ledgerRows++;
     acc.totalProcessed = round2(acc.totalProcessed + lRow.grossAmount);
@@ -840,13 +1236,14 @@ export function runThreeWayReconciliation(
       const hits = procByKey.get(k);
       if (hits) {
         for (const h of hits) {
-          if (procRows[h].currency !== lRow.currency) continue;
+          const candidateProc = procRows[h];
+          if (!candidateProc || candidateProc.currency !== lRow.currency) continue;
           if (
-            procRows[h].txnId === lRow.txnId ||
-            stripDupSuffix(procRows[h].txnId) === stripDupSuffix(lRow.txnId) ||
-            (procRows[h].ledgerRef &&
-              (procRows[h].ledgerRef === lRow.txnId ||
-                procRows[h].ledgerRef === lRow.ledgerRef))
+            candidateProc.txnId === lRow.txnId ||
+            stripDupSuffix(candidateProc.txnId) === stripDupSuffix(lRow.txnId) ||
+            (candidateProc.ledgerRef &&
+              (candidateProc.ledgerRef === lRow.txnId ||
+                candidateProc.ledgerRef === lRow.ledgerRef))
           ) {
             procHitSet.add(h);
           }
@@ -869,10 +1266,14 @@ export function runThreeWayReconciliation(
       if (fallbackIdx >= 0) matchedProcIndices = [fallbackIdx];
     }
 
+    const firstMatchedProcIdx = matchedProcIndices[0];
+
     // 1. Check duplicate ledger entry
     if (seenCount > 1) {
       const pFirst =
-        matchedProcIndices.length > 0 ? procRows[matchedProcIndices[0]] : undefined;
+        firstMatchedProcIdx !== undefined
+          ? procRows[firstMatchedProcIdx]
+          : undefined;
       const bFound = findBankMatch(lRow, pFirst);
       duplicateClusters++;
       duplicateTotal = round2(duplicateTotal + lRow.grossAmount);
@@ -913,7 +1314,7 @@ export function runThreeWayReconciliation(
             : 'No matching processor row',
           statusLine: pFirst ? `Status: ${pFirst.status}` : 'Missing',
           statusTone: pFirst ? 'warning' : 'danger',
-          date: pFirst?.date,
+          ...(pFirst ? { date: pFirst.date } : {}),
         },
         bank: {
           present: Boolean(bFound),
@@ -923,7 +1324,7 @@ export function runThreeWayReconciliation(
             : 'No duplicate bank credit',
           statusLine: bFound ? `Status: ${bFound.row.status}` : 'Ledger overstated',
           statusTone: bFound ? 'warning' : 'danger',
-          date: bFound?.row.date,
+          ...(bFound ? { date: bFound.row.date } : {}),
         },
       });
       continue;
@@ -931,12 +1332,17 @@ export function runThreeWayReconciliation(
 
     // 2. Duplicate processor charges (e.g., TB-8802 & TB-8802-DUP sharing ledger_ref ETH-3002)
     if (matchedProcIndices.length > 1) {
-      const pList = matchedProcIndices.map((idx) => {
-        usedProcIndices.add(idx);
-        return procRows[idx];
-      });
+      const pList = matchedProcIndices
+        .map((idx) => {
+          usedProcIndices.add(idx);
+          return procRows[idx];
+        })
+        .filter((r): r is NormalizedRow => Boolean(r));
       const pPrimary = pList[0];
       const pExtra = pList.slice(1);
+      const firstExtra = pExtra[0];
+      if (!pPrimary || !firstExtra) continue;
+
       const extraGross = round2(pExtra.reduce((s, r) => s + r.grossAmount, 0));
       const bFound = findBankMatch(lRow, pPrimary);
       if (bFound) usedBankIndices.add(bFound.index);
@@ -950,10 +1356,10 @@ export function runThreeWayReconciliation(
       exceptions.push({
         id: `exc-${batchId}-${exceptions.length + 1}`,
         batchId,
-        referenceId: pExtra[0].txnId,
+        referenceId: firstExtra.txnId,
         channel: pPrimary.channel || lRow.channel,
-        dateLabel: formatMonthDay(pExtra[0].date),
-        isoDate: pExtra[0].date,
+        dateLabel: formatMonthDay(firstExtra.date),
+        isoDate: firstExtra.date,
         category: 'duplicate',
         delta: -extraGross,
         status: 'open',
@@ -996,16 +1402,18 @@ export function runThreeWayReconciliation(
             : 'No matching bank deposit',
           statusLine: bFound ? `Status: ${bFound.row.status}` : 'Unsettled',
           statusTone: bFound ? 'warning' : 'danger',
-          date: bFound?.row.date,
+          ...(bFound ? { date: bFound.row.date } : {}),
         },
       });
       continue;
     }
 
     const pMatch =
-      matchedProcIndices.length > 0 ? procRows[matchedProcIndices[0]] : undefined;
-    if (matchedProcIndices.length > 0) {
-      usedProcIndices.add(matchedProcIndices[0]);
+      firstMatchedProcIdx !== undefined
+        ? procRows[firstMatchedProcIdx]
+        : undefined;
+    if (firstMatchedProcIdx !== undefined) {
+      usedProcIndices.add(firstMatchedProcIdx);
     }
 
     const bFound = findBankMatch(lRow, pMatch);
@@ -1064,7 +1472,7 @@ export function runThreeWayReconciliation(
             : 'No matching deposit',
           statusLine: bMatch ? `Status: ${bMatch.status}` : 'Unsettled',
           statusTone: bMatch ? 'info' : 'danger',
-          date: bMatch?.date,
+          ...(bMatch ? { date: bMatch.date } : {}),
         },
       });
       continue;
@@ -1140,7 +1548,7 @@ export function runThreeWayReconciliation(
             : 'Pending adjustment',
           statusLine: bMatch ? `Status: ${bMatch.status}` : 'Unsettled delta',
           statusTone: bMatch ? 'info' : 'warning',
-          date: bMatch?.date,
+          ...(bMatch ? { date: bMatch.date } : {}),
         },
       });
       continue;

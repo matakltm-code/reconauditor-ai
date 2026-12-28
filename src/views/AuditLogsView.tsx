@@ -266,7 +266,7 @@ export function AuditLogsView({
       <Modal
         open={Boolean(selectedLog)}
         onClose={() => setSelectedLog(null)}
-        title={selectedLog?.eventType}
+        {...(selectedLog ? { title: selectedLog.eventType } : {})}
         titleId="log-detail-title"
         size="xl"
         placement="sheet"

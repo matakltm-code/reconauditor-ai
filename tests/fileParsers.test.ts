@@ -5,6 +5,7 @@ import {
   extractRowsFromHtmlTables,
   extractRowsFromPlainText,
   formatIngestionLogDetails,
+  mergePdfPageLines,
   normalizeTabularMatrix,
   stripRtfToPlainText,
 } from '../src/lib/fileParsers';
@@ -58,7 +59,7 @@ describe('delimiter detection and TSV parsing', () => {
       'settlement_date',
     ]);
     assert.equal(parsed.rows.length, 2);
-    assert.equal(parsed.rows[0].gross_amount, '120.50');
+    assert.equal(parsed.rows[0]?.['gross_amount'], '120.50');
   });
 });
 
@@ -76,8 +77,8 @@ describe('normalizeTabularMatrix', () => {
     const result = normalizeTabularMatrix(matrix);
     assert.deepEqual(result.headers, ['txn_id', 'amount', 'amount_2', 'date']);
     assert.equal(result.rows.length, 2);
-    assert.equal(result.rows[0].date, '2026-12-15');
-    assert.equal(result.rows[1].amount_2, '242.75');
+    assert.equal(result.rows[0]?.['date'], '2026-12-15');
+    assert.equal(result.rows[1]?.['amount_2'], '242.75');
   });
 });
 
@@ -108,8 +109,8 @@ describe('extractRowsFromPlainText', () => {
     );
     assert.equal(confident, true);
     assert.equal(result.rows.length, 2);
-    assert.equal(result.rows[0].channel, 'Stripe');
-    assert.equal(result.rows[1].gross_amount, '340.50');
+    assert.equal(result.rows[0]?.['channel'], 'Stripe');
+    assert.equal(result.rows[1]?.['gross_amount'], '340.50');
   });
 });
 
@@ -126,7 +127,58 @@ describe('extractRowsFromHtmlTables', () => {
     const table = extractRowsFromHtmlTables(html);
     assert.deepEqual(table.headers, ['batch_id', 'net_amount', 'status']);
     assert.equal(table.rows.length, 2);
-    assert.equal(table.rows[1].status, 'Pending & Review');
+    assert.equal(table.rows[1]?.['status'], 'Pending & Review');
+  });
+
+  it('merges multiple compatible DOCX HTML tables while ignoring smaller unrelated tables', () => {
+    const html = `
+      <table>
+        <tr><th>Summary</th><th>Value</th></tr>
+        <tr><td>Prepared By</td><td>Treasury</td></tr>
+      </table>
+      <table>
+        <tr><th>batch_id</th><th>net_amount</th><th>status</th></tr>
+        <tr><td>BATCH-1</td><td>500.00</td><td>Cleared</td></tr>
+      </table>
+      <table>
+        <tr><th>BATCH_ID</th><th>NET_AMOUNT</th><th>STATUS</th></tr>
+        <tr><td>BATCH-2</td><td>750.25</td><td>Cleared</td></tr>
+        <tr><td>BATCH-3</td><td>320.00</td><td>Pending</td></tr>
+      </table>
+    `;
+    const merged = extractRowsFromHtmlTables(html);
+    assert.deepEqual(merged.headers, ['batch_id', 'net_amount', 'status']);
+    assert.equal(merged.rows.length, 3);
+    assert.equal(merged.rows[0]?.['batch_id'], 'BATCH-1');
+    assert.equal(merged.rows[2]?.['net_amount'], '320.00');
+  });
+});
+
+describe('mergePdfPageLines', () => {
+  it('deduplicates repeated top headers and page footers on continuation pages', () => {
+    const combined = mergePdfPageLines([
+      [
+        'Acme Settlement Report',
+        'txn_id  amount  status',
+        'TXN-1  100.00  Cleared',
+        'Page 1 of 2',
+      ],
+      [
+        'Acme Settlement Report',
+        'txn_id  amount  status',
+        'TXN-2  200.00  Cleared',
+        'Page 2 of 2',
+      ],
+    ]);
+    const lines = combined.split('\n');
+    assert.equal(
+      lines.filter((l) => l.includes('txn_id')).length,
+      1,
+      'header row should appear only once'
+    );
+    assert.ok(lines.some((l) => l.includes('TXN-1')));
+    assert.ok(lines.some((l) => l.includes('TXN-2')));
+    assert.ok(!lines.some((l) => /^page 2 of 2$/i.test(l.trim())));
   });
 });
 

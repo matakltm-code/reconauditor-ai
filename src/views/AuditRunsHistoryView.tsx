@@ -121,9 +121,11 @@ export function AuditRunsHistoryView({
     const hasSampleData = batches.some((b) => b.isSample);
 
     const ordered = sortBatchesNewestFirst(batches);
+    const firstOrdered = ordered[0];
+    const secondOrdered = ordered[1];
     const latestDelta =
-      ordered.length >= 2
-        ? Number((ordered[0].matchRatePct - ordered[1].matchRatePct).toFixed(1))
+      firstOrdered && secondOrdered
+        ? Number((firstOrdered.matchRatePct - secondOrdered.matchRatePct).toFixed(1))
         : null;
 
     const varianceByCurrency = new Map<CurrencyCode, number>();
@@ -232,13 +234,14 @@ export function AuditRunsHistoryView({
           1
         )}% latest vs prior run`;
 
+  const firstVariance = kpis.varianceTotals[0];
   const varianceText =
     kpis.varianceTotals.length > 1
       ? kpis.varianceTotals
           .map((v) => formatMoney(v.amount, v.currency, { showCode: true }))
           .join(' · ')
-      : kpis.varianceTotals.length === 1
-      ? formatMoney(kpis.varianceTotals[0].amount, kpis.varianceTotals[0].currency, {
+      : firstVariance
+      ? formatMoney(firstVariance.amount, firstVariance.currency, {
           showCode: true,
         })
       : formatMoney(0, currency, { showCode: true });

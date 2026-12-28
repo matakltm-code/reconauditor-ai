@@ -243,14 +243,16 @@ export function normalizeTabularMatrix(matrix: unknown[][]): TabularResult {
   // Pick header row: prefer first row within top 8 rows that has >= 2 populated cells
   let headerIdx = 0;
   for (let i = 0; i < Math.min(8, stringRows.length); i++) {
-    const nonEmptyCount = stringRows[i].filter((c) => c.length > 0).length;
+    const candidate = stringRows[i];
+    if (!candidate) continue;
+    const nonEmptyCount = candidate.filter((c) => c.length > 0).length;
     if (nonEmptyCount >= 2) {
       headerIdx = i;
       break;
     }
   }
 
-  const rawHeaderRow = stringRows[headerIdx];
+  const rawHeaderRow = stringRows[headerIdx] ?? [];
   const width = Math.max(
     rawHeaderRow.length,
     ...stringRows.slice(headerIdx + 1).map((r) => r.length)
@@ -264,7 +266,7 @@ export function normalizeTabularMatrix(matrix: unknown[][]): TabularResult {
   let activeWidth = width;
   while (activeWidth > 0) {
     const colIdx = activeWidth - 1;
-    const hasHeader = paddedHeaders[colIdx].length > 0;
+    const hasHeader = (paddedHeaders[colIdx] ?? '').length > 0;
     const hasData = stringRows
       .slice(headerIdx + 1)
       .some((r) => (r[colIdx] ?? '').length > 0);
@@ -276,11 +278,14 @@ export function normalizeTabularMatrix(matrix: unknown[][]): TabularResult {
   const rows: Record<string, string>[] = [];
   for (let r = headerIdx + 1; r < stringRows.length; r++) {
     const srcRow = stringRows[r];
+    if (!srcRow) continue;
     const obj: Record<string, string> = {};
     let hasValue = false;
     for (let c = 0; c < headers.length; c++) {
+      const header = headers[c];
+      if (!header) continue;
       const val = (srcRow[c] ?? '').trim();
-      obj[headers[c]] = val;
+      obj[header] = val;
       if (val.length > 0) hasValue = true;
     }
     if (hasValue) rows.push(obj);
@@ -321,7 +326,10 @@ export function stripRtfToPlainText(rtf: string): string {
   return text
     .split('\n')
     .map((line) => line.replace(/[ \t]+$/g, '').trim())
-    .filter((line, idx, arr) => line.length > 0 || (idx > 0 && arr[idx - 1].length > 0))
+    .filter(
+      (line, idx, arr) =>
+        line.length > 0 || (idx > 0 && (arr[idx - 1] ?? '').length > 0)
+    )
     .join('\n')
     .trim();
 }
@@ -386,8 +394,48 @@ export function extractRowsFromPlainText(
   return { result: { headers: [], rows: [] }, confident: false };
 }
 
+function mergeCompatibleTables(tables: TabularResult[]): TabularResult {
+  const groups = new Map<string, TabularResult>();
+
+  for (const parsed of tables) {
+    if (parsed.headers.length === 0 || parsed.rows.length === 0) continue;
+    const signature = parsed.headers
+      .map((h) => h.toLowerCase().replace(/\s+/g, ' ').trim())
+      .join('|');
+    const existing = groups.get(signature);
+    if (!existing) {
+      groups.set(signature, {
+        headers: [...parsed.headers],
+        rows: [...parsed.rows],
+      });
+    } else {
+      // Map compatible table rows onto the canonical header casing of the first table
+      for (const row of parsed.rows) {
+        const mapped: Record<string, string> = {};
+        for (let i = 0; i < existing.headers.length; i++) {
+          const targetHeader = existing.headers[i];
+          const sourceHeader = parsed.headers[i];
+          if (!targetHeader) continue;
+          mapped[targetHeader] = sourceHeader ? (row[sourceHeader] ?? '') : '';
+        }
+        existing.rows.push(mapped);
+      }
+    }
+  }
+
+  let best: TabularResult = { headers: [], rows: [] };
+  for (const group of groups.values()) {
+    if (group.rows.length > best.rows.length) {
+      best = group;
+    }
+  }
+  return best;
+}
+
 /**
  * Extracts tabular rows from HTML markup (e.g. DOCX tables converted by mammoth).
+ * Merges multiple compatible tables sharing the same header signature while
+ * picking the largest group when unrelated summary tables are also present.
  * Uses DOMParser in browsers and a lightweight regex fallback in Node tests.
  */
 export function extractRowsFromHtmlTables(html: string): TabularResult {
@@ -395,10 +443,11 @@ export function extractRowsFromHtmlTables(html: string): TabularResult {
     return { headers: [], rows: [] };
   }
 
+  const parsedTables: TabularResult[] = [];
+
   if (typeof DOMParser !== 'undefined') {
     const doc = new DOMParser().parseFromString(html, 'text/html');
     const tables = Array.from(doc.querySelectorAll('table'));
-    let best: TabularResult = { headers: [], rows: [] };
 
     for (const table of tables) {
       const matrix = Array.from(table.querySelectorAll('tr')).map((tr) =>
@@ -406,17 +455,13 @@ export function extractRowsFromHtmlTables(html: string): TabularResult {
           (cell) => cell.textContent?.replace(/\s+/g, ' ').trim() ?? ''
         )
       );
-      const parsed = normalizeTabularMatrix(matrix);
-      if (parsed.rows.length > best.rows.length) {
-        best = parsed;
-      }
+      parsedTables.push(normalizeTabularMatrix(matrix));
     }
-    return best;
+    return mergeCompatibleTables(parsedTables);
   }
 
   // Node / headless fallback parser for unit testing
   const tableMatches = html.match(/<table[\s\S]*?<\/table>/gi) ?? [];
-  let best: TabularResult = { headers: [], rows: [] };
   for (const tableHtml of tableMatches) {
     const rowMatches = tableHtml.match(/<tr[\s\S]*?<\/tr>/gi) ?? [];
     const matrix = rowMatches.map((rowHtml) => {
@@ -432,12 +477,9 @@ export function extractRowsFromHtmlTables(html: string): TabularResult {
           .trim()
       );
     });
-    const parsed = normalizeTabularMatrix(matrix);
-    if (parsed.rows.length > best.rows.length) {
-      best = parsed;
-    }
+    parsedTables.push(normalizeTabularMatrix(matrix));
   }
-  return best;
+  return mergeCompatibleTables(parsedTables);
 }
 
 /**
@@ -559,7 +601,7 @@ async function parseSpreadsheetBuffer(
   const activeSheet =
     requestedSheet && sheetNames.includes(requestedSheet)
       ? requestedSheet
-      : sheetNames[0];
+      : (sheetNames[0] ?? '');
   const worksheet = workbook.getWorksheet(activeSheet);
   if (!worksheet) {
     return {
@@ -692,6 +734,43 @@ export async function switchSpreadsheetSheet(
   );
 }
 
+/**
+ * Deduplicates repeated header and pagination footer lines across multi-page
+ * PDF text layers while keeping the first page's header row intact.
+ */
+export function mergePdfPageLines(pages: string[][]): string {
+  if (pages.length === 0) return '';
+  const firstPage = pages[0] ?? [];
+  if (pages.length === 1) return firstPage.join('\n').trim();
+
+  const normalizeLine = (line: string) =>
+    line.replace(/\s+/g, ' ').trim().toLowerCase();
+
+  // Identify lines appearing at the top or bottom of page 1 that repeat on later pages
+  const topCandidates = new Set(
+    firstPage.slice(0, 6).map(normalizeLine).filter((l) => l.length > 0)
+  );
+  const pageFooterRegex = /^page\s+\d+(?:\s*(?:of|\/)\s*\d+)?$/i;
+  const merged: string[] = [...firstPage];
+
+  for (let p = 1; p < pages.length; p++) {
+    const pageLines = pages[p] ?? [];
+    for (let i = 0; i < pageLines.length; i++) {
+      const line = pageLines[i];
+      if (!line) continue;
+      const normalized = normalizeLine(line);
+      if (!normalized) continue;
+      // Drop repeated table header / banner lines from top of continuation pages
+      if (i < 6 && topCandidates.has(normalized)) continue;
+      // Drop trailing pagination footers on continuation pages
+      if (i >= pageLines.length - 3 && pageFooterRegex.test(normalized)) continue;
+      merged.push(line);
+    }
+  }
+
+  return merged.join('\n').trim();
+}
+
 async function extractPdfTextLayer(
   buffer: ArrayBuffer
 ): Promise<{ text: string; pageCount: number; hasTextLayer: boolean }> {
@@ -710,7 +789,7 @@ async function extractPdfTextLayer(
   const pdf = await loadingTask.promise;
   const pageCount = pdf.numPages;
   const maxPages = Math.min(pageCount, 25);
-  const pageTexts: string[] = [];
+  const pages: string[][] = [];
 
   for (let p = 1; p <= maxPages; p++) {
     const page = await pdf.getPage(p);
@@ -723,37 +802,40 @@ async function extractPdfTextLayer(
     for (const item of content.items) {
       if (!('str' in item) || !item.str.trim()) continue;
       const transform = item.transform as number[];
-      const x = transform?.[4] ?? 0;
+      const x = transform[4] ?? 0;
       const width =
         typeof (item as { width?: unknown }).width === 'number' &&
         Number.isFinite((item as { width: number }).width)
           ? (item as { width: number }).width
           : 0;
-      const y = Math.round((transform?.[5] ?? 0) / 3) * 3;
+      const y = Math.round((transform[5] ?? 0) / 3) * 3;
       const group = lines.get(y) ?? [];
       group.push({ x, width, str: item.str.trim() });
       lines.set(y, group);
     }
     const sortedYs = Array.from(lines.keys()).sort((a, b) => b - a);
     const pageLines = sortedYs.map((y) => {
-      const cells = lines.get(y)!.sort((a, b) => a.x - b.x);
+      const cells = (lines.get(y) ?? []).sort((a, b) => a.x - b.x);
       // Join items with double-space when visual gap after previous item's end indicates a column break
       let rowText = '';
       for (let i = 0; i < cells.length; i++) {
+        const curr = cells[i];
+        if (!curr) continue;
         if (i === 0) {
-          rowText = cells[i].str;
+          rowText = curr.str;
         } else {
-          const prevEnd = cells[i - 1].x + cells[i - 1].width;
-          const gap = cells[i].x - prevEnd;
-          rowText += gap > 12 ? `  ${cells[i].str}` : ` ${cells[i].str}`;
+          const prev = cells[i - 1];
+          const prevEnd = prev ? prev.x + prev.width : curr.x;
+          const gap = curr.x - prevEnd;
+          rowText += gap > 12 ? `  ${curr.str}` : ` ${curr.str}`;
         }
       }
       return rowText;
     });
-    pageTexts.push(pageLines.join('\n'));
+    pages.push(pageLines);
   }
 
-  const combined = pageTexts.join('\n').trim();
+  const combined = mergePdfPageLines(pages);
   return {
     text: combined,
     pageCount,
@@ -1270,7 +1352,7 @@ export async function ingestSourceFile(
           fileName: file.name,
           mimeType: 'application/pdf',
           base64Data,
-          extractedText: pdfText.hasTextLayer ? pdfText.text : undefined,
+          ...(pdfText.hasTextLayer ? { extractedText: pdfText.text } : {}),
           apiKey,
           demoMode,
         });
