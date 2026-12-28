@@ -64,21 +64,32 @@ const WorkspaceSettingsView = lazy(() =>
   }))
 );
 
-function RouteLoadingFallback() {
+const ROUTE_LABELS: Record<RouteId, string> = {
+  dashboard: 'Dashboard',
+  reconcile: 'Reconcile',
+  results: 'Results',
+  exceptions: 'Exceptions',
+  logs: 'Audit Logs',
+  settings: 'Settings',
+};
+
+function RouteLoadingFallback({ route }: { route: RouteId }) {
+  const pageName = ROUTE_LABELS[route];
   return (
     <main
-      className="flex-1 max-w-7xl w-full mx-auto px-gutter-lg sm:px-gutter-xl pt-section pb-28 lg:pb-10"
+      className="flex-1 w-full flex items-center justify-center px-gutter-lg sm:px-gutter-xl pt-16 pb-[calc(7rem+env(safe-area-inset-bottom))] lg:pb-16"
       aria-busy="true"
-      aria-live="polite"
     >
-      <div className="bg-light-surface border border-light-outline-variant rounded-lg p-gutter-xl flex items-center gap-gutter-sm text-light-on-surface-variant">
+      <div
+        role="status"
+        aria-live="polite"
+        className="flex flex-col items-center justify-center gap-3 text-center text-light-on-surface-variant"
+      >
         <span
-          className="material-symbols-outlined text-[20px] text-light-primary animate-spin"
+          className="w-7 h-7 rounded-full border-2 border-light-outline-variant border-t-light-primary animate-spin"
           aria-hidden="true"
-        >
-          progress_activity
-        </span>
-        <span className="font-body text-body-sm">Loading view…</span>
+        />
+        <span className="font-body text-body-sm">Loading {pageName}...</span>
       </div>
     </main>
   );
@@ -517,7 +528,7 @@ export default function App() {
         demoMode={settings.demoMode}
       />
 
-      <Suspense fallback={<RouteLoadingFallback />}>
+      <Suspense fallback={<RouteLoadingFallback route={route} />}>
       {route === 'dashboard' && (
         <AuditRunsHistoryView
           batches={batches}
