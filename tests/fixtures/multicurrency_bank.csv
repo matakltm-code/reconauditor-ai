@@ -1,0 +1,7 @@
+batch_id,settlement_date,net_amount,currency,channel,status,narration
+BCH-USD-10,2026-12-11,679.70,USD,SynthBank US,Cleared,ACH payout BCH-USD-10 USD-MATCH-01
+BCH-ETB-20,2026-12-11,1959.00,ETB,SynthBank ET,Cleared,Wallet batch BCH-ETB-20 ETB-MATCH-01
+BCH-ETB-99,2026-12-12,98.50,ETB,SynthBank ET,Cleared,Isolated currency test USD-ISO-99
+BCH-EUR-30,2026-12-11,"1.538,60",EUR,SynthBank EU,Cleared,SEPA batch BCH-EUR-30 EUR-MATCH-01
+BCH-EUR-31,2026-12-13,291.30,EUR,SynthBank EU,Pending,SEPA pending deposit EUR-PEND-03
+BCH-USD-PEND,2026-12-13,420.00,USD,SynthBank US,Pending,Unlinked pending ACH deposit

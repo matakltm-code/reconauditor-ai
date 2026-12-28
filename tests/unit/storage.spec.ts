@@ -67,7 +67,11 @@ describe('storage', () => {
     vi.restoreAllMocks();
   });
 
-  it('prefers sessionStorage key over localStorage and clears both on clearApiKey', () => {
+  it('prefers sessionStorage key over localStorage, handles blank/clear, and ignores storage errors', () => {
+    expect(readStoredApiKey()).toEqual({ key: '', foundIn: null });
+
+    window.sessionStorage.setItem('recon_gemini_key', '   ');
+    window.localStorage.setItem('recon_gemini_key', '   ');
     expect(readStoredApiKey()).toEqual({ key: '', foundIn: null });
 
     saveApiKey('AIzaLocalKey123456', 'local');
@@ -89,15 +93,28 @@ describe('storage', () => {
       foundIn: 'session',
     });
 
+    saveApiKey('   ', 'local');
+    expect(readStoredApiKey()).toEqual({ key: '', foundIn: null });
+
     clearApiKey();
     expect(readStoredApiKey()).toEqual({ key: '', foundIn: null });
+
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new Error('blocked');
+    });
+    vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => {
+      throw new Error('blocked');
+    });
+    expect(readStoredApiKey()).toEqual({ key: '', foundIn: null });
+    expect(() => saveApiKey('AIzaKey', 'local')).not.toThrow();
+    expect(() => clearApiKey()).not.toThrow();
   });
 
-  it('manages API key drafts across local and session storage', () => {
+  it('manages API key drafts across local and session storage including error fallbacks', () => {
     expect(readApiKeyDraft()).toBe('');
 
-    saveApiKeyDraft('draft-local', 'local');
-    expect(readApiKeyDraft()).toBe('draft-local');
+    saveApiKeyDraft('draft-default');
+    expect(readApiKeyDraft()).toBe('draft-default');
 
     saveApiKeyDraft('draft-session', 'session');
     expect(window.localStorage.getItem('recon_gemini_key_input')).toBeNull();
@@ -109,14 +126,25 @@ describe('storage', () => {
     saveApiKeyDraft('temp-draft', 'local');
     clearApiKeyDraft();
     expect(readApiKeyDraft()).toBe('');
+
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new Error('blocked');
+    });
+    vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => {
+      throw new Error('blocked');
+    });
+    expect(readApiKeyDraft()).toBe('');
+    expect(() => saveApiKeyDraft('x', 'local')).not.toThrow();
+    expect(() => clearApiKeyDraft()).not.toThrow();
   });
 
-  it('reads defaults, migrates legacy flags, and recovers from corrupt settings JSON', () => {
+  it('reads defaults, migrates legacy flags (with/without session key and batches), and recovers from errors', () => {
     const initial = readWorkspaceSettings();
     expect(initial).toEqual(DEFAULT_SETTINGS);
     expect(window.localStorage.getItem('recon_storage_mode_v2')).toBe('1');
     expect(window.localStorage.getItem('recon_empty_default_v1')).toBe('1');
 
+    // Legacy migration with no session key and no batches resets session->local and demo->false
     window.localStorage.clear();
     window.localStorage.setItem(
       'recon_workspace_settings_v1',
@@ -127,6 +155,34 @@ describe('storage', () => {
     expect(migrated.demoMode).toBe(false);
     expect(migrated.currency).toBe('ETB');
 
+    // Legacy migration with active session key + stored batches preserves session & demoMode
+    window.localStorage.clear();
+    window.sessionStorage.setItem('recon_gemini_key', 'AIzaSessionActive123');
+    window.localStorage.setItem('recon_batches_v1', JSON.stringify([makeBatch()]));
+    window.localStorage.setItem('recon_demo_mode', 'true');
+    window.localStorage.setItem(
+      'recon_workspace_settings_v1',
+      JSON.stringify({ storageMode: 'invalid' })
+    );
+    const preserved = readWorkspaceSettings();
+    expect(preserved.storageMode).toBe('local');
+    expect(preserved.demoMode).toBe(true);
+
+    // Explicitly migrate with valid session storageMode and active session key
+    window.localStorage.clear();
+    window.sessionStorage.setItem('recon_gemini_key', 'AIzaSessionActive123');
+    window.localStorage.setItem(
+      'recon_workspace_settings_v1',
+      JSON.stringify({ storageMode: 'session', demoMode: false })
+    );
+    expect(readWorkspaceSettings().storageMode).toBe('session');
+
+    // Already migrated flags branch
+    window.localStorage.setItem('recon_storage_mode_v2', '1');
+    window.localStorage.setItem('recon_empty_default_v1', '1');
+    window.localStorage.removeItem('recon_workspace_settings_v1');
+    expect(readWorkspaceSettings()).toEqual(DEFAULT_SETTINGS);
+
     const savedSettings = {
       ...DEFAULT_SETTINGS,
       demoMode: true,
@@ -136,12 +192,38 @@ describe('storage', () => {
     expect(readWorkspaceSettings().demoMode).toBe(true);
     expect(readWorkspaceSettings().storageMode).toBe('session');
 
+    saveWorkspaceSettings({ ...DEFAULT_SETTINGS, demoMode: false });
+    expect(window.localStorage.getItem('recon_demo_mode')).toBe('false');
+
     window.localStorage.setItem('recon_workspace_settings_v1', '{invalid-json');
     expect(readWorkspaceSettings()).toEqual(DEFAULT_SETTINGS);
+
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('quota');
+    });
+    expect(() => saveWorkspaceSettings(DEFAULT_SETTINGS)).not.toThrow();
   });
 
-  it('strips _synth suffixes, removes noise/uncomputed batches, and handles quota errors', () => {
+  it('strips _synth suffixes, removes noise/uncomputed batches, handles missing optional fields, and catches quota errors', () => {
     expect(readStoredBatches()).toEqual([]);
+
+    window.localStorage.setItem('recon_batches_v1', JSON.stringify([]));
+    expect(readStoredBatches()).toEqual([]);
+
+    window.localStorage.setItem('recon_batches_v1', JSON.stringify({ not: 'array' }));
+    expect(readStoredBatches()).toEqual([]);
+
+    const missingFieldsBatch = makeBatch({
+      id: 'RUN-MIN',
+      ledgerFileName: undefined as unknown as string,
+      processorFileName: undefined as unknown as string,
+      bankFileName: undefined as unknown as string,
+      exceptions: 'not-array' as unknown as AuditBatch['exceptions'],
+    });
+    saveStoredBatches([missingFieldsBatch]);
+    const minLoaded = readStoredBatches();
+    expect(minLoaded).toHaveLength(1);
+    expect(minLoaded[0]?.exceptions).toEqual([]);
 
     const goodBatch = makeBatch({
       exceptions: [
@@ -251,7 +333,10 @@ describe('storage', () => {
     expect(readStoredBatches()).toEqual([]);
   });
 
-  it('redacts leaked API keys in stored logs and resets workspace data cleanly', () => {
+  it('redacts leaked API keys in stored logs, handles non-array/errors, and resets workspace data cleanly', () => {
+    expect(readStoredLogs()).toEqual([]);
+
+    window.localStorage.setItem('recon_audit_logs_v1', JSON.stringify({ nope: true }));
     expect(readStoredLogs()).toEqual([]);
 
     const logs: AuditLogEvent[] = [
@@ -269,14 +354,22 @@ describe('storage', () => {
         details: 'Request failed with AIzaSyAnotherLeak9876543210',
         severity: 'warning',
       },
+      {
+        id: 'log-5',
+        timestampUtc: '2026-12-26 10:06:00',
+        eventType: 'INFO',
+        details: undefined as unknown as string,
+        severity: 'info',
+      },
     ];
     saveStoredLogs(logs);
 
     const loadedLogs = readStoredLogs();
-    expect(loadedLogs).toHaveLength(1);
+    expect(loadedLogs).toHaveLength(2);
     expect(loadedLogs[0]?.id).toBe('log-4');
     expect(loadedLogs[0]?.details).toContain('[redacted-key]');
     expect(loadedLogs[0]?.details).not.toContain('AIzaSyAnotherLeak');
+    expect(loadedLogs[1]?.details).toBe('');
 
     saveStoredBatches([makeBatch()]);
     resetWorkspaceData();
@@ -285,5 +378,14 @@ describe('storage', () => {
 
     window.localStorage.setItem('recon_audit_logs_v1', 'not-json');
     expect(readStoredLogs()).toEqual([]);
+
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('quota');
+    });
+    vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => {
+      throw new Error('blocked');
+    });
+    expect(() => saveStoredLogs(logs)).not.toThrow();
+    expect(() => resetWorkspaceData()).not.toThrow();
   });
 });

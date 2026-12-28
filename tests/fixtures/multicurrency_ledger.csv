@@ -1,0 +1,11 @@
+txn_id,batch_id,gross_amount,expected_fee,settlement_date,channel,currency,status,narration
+USD-MATCH-01,BCH-USD-10,500.00,14.50,2026-12-10,Stripe,USD,Captured,Synthetic US order
+USD-DUP-02,BCH-USD-10,200.00,5.80,2026-12-10,Stripe,USD,Captured,Synthetic webhook retry
+USD-DUP-02,BCH-USD-10,200.00,5.80,2026-12-10,Stripe,USD,Captured,Synthetic webhook retry
+USD-ISO-99,BCH-USD-11,100.00,2.90,2026-12-11,Stripe,USD,Captured,Synthetic isolation check
+ETB-MATCH-01,BCH-ETB-20,1000.00,15.00,2026-12-10,Telebirr,ETB,Captured,Synthetic ETB wallet order
+ETB-REFUND-02,BCH-ETB-20,800.00,20.00,2026-12-11,Chapa,ETB,Captured,Synthetic partial return
+ETB-DUPPROC-03,BCH-ETB-20,400.00,6.00,2026-12-11,Telebirr,ETB,Captured,Synthetic retry processor charge
+EUR-MATCH-01,BCH-EUR-30,"€1.000,00","29,00",2026-12-10,Stripe,EUR,Captured,Synthetic EU settlement
+EUR-FEE-02,BCH-EUR-30,600.00,17.40,2026-12-11,Stripe,EUR,Captured,Synthetic cross-border fee
+EUR-PEND-03,BCH-EUR-31,300.00,8.70,2026-12-12,Stripe,EUR,Captured,Synthetic pending bank batch

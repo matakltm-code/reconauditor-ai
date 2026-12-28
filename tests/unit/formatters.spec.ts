@@ -11,6 +11,7 @@ import {
   nowUtcTimestamp,
   redactApiKeysInText,
 } from '../../src/lib/formatters';
+import type { CurrencyCode } from '../../src/types';
 
 describe('formatters', () => {
   afterEach(() => {
@@ -18,13 +19,19 @@ describe('formatters', () => {
     vi.useRealTimers();
   });
 
-  it('formats money for USD, ETB, EUR with signed and currency code options', () => {
-    expect(formatMoney(1234.5, 'USD')).toBe('$1,234.50');
+  it('formats money for USD, ETB, EUR with signed, currency code, and fallback options', () => {
+    expect(formatMoney(1234.5)).toBe('$1,234.50');
+    expect(formatMoney(0, 'USD', { signed: true })).toBe('$0.00');
     expect(formatMoney(-45, 'USD', { showCode: true })).toBe('-$45.00 USD');
     expect(formatMoney(12.3, 'ETB', { signed: true, showCode: true })).toBe(
       '+Br 12.30 ETB'
     );
+    expect(formatMoney(-150, 'ETB', { showCode: true })).toBe('-Br 150.00 ETB');
     expect(formatMoney(98.7, 'EUR')).toBe('€98,70');
+    expect(formatMoney(15, 'EUR', { signed: true, showCode: true })).toBe(
+      '+€15,00 EUR'
+    );
+    expect(formatMoney(25, 'GBP' as CurrencyCode)).toBe('$25.00');
   });
 
   it('returns correct currency symbols and human-readable file sizes', () => {
@@ -78,6 +85,7 @@ describe('formatters', () => {
   it('masks and redacts API keys cleanly', () => {
     expect(maskApiKey('')).toBe('(empty)');
     expect(maskApiKey('123456')).toBe('12••••');
+    expect(maskApiKey('12345678')).toBe('12••••');
     expect(maskApiKey('AIzaSyFakeKey123456')).toBe('AIza••••••••3456');
 
     expect(redactApiKeysInText('')).toBe('');
@@ -86,6 +94,9 @@ describe('formatters', () => {
     );
     expect(redactApiKeysInText('Custom secret-token-9999', 'secret-token-9999')).toBe(
       'Custom secr••••••••9999'
+    );
+    expect(redactApiKeysInText('Short secret unchanged', 'short')).toBe(
+      'Short secret unchanged'
     );
   });
 
@@ -120,8 +131,8 @@ describe('formatters', () => {
 
     downloadCsv(
       'audit.csv',
-      ['Ref', 'Formula', 'Numeric', 'Quoted', 'Empty'],
-      [['TXN-1', '=SUM(A1:A2)', '-42.50', 'hello, "world"', null]]
+      ['Ref', 'Formula', 'Numeric', 'Quoted', 'Empty', 'Plus', 'At', 'PlainNum'],
+      [['TXN-1', '=SUM(A1:A2)', '-42.50', 'hello, "world"', null, '+cmd', '@macro', 12.5]]
     );
 
     expect(createObjectURL).toHaveBeenCalledTimes(1);
@@ -138,6 +149,8 @@ describe('formatters', () => {
       reader.onerror = () => reject(reader.error);
       reader.readAsText(capturedBlob as Blob);
     });
-    expect(csvText).toContain('TXN-1,\'=SUM(A1:A2),-42.50,"hello, ""world""",');
+    expect(csvText).toContain(
+      'TXN-1,\'=SUM(A1:A2),-42.50,"hello, ""world""",,\'+cmd,\'@macro,12.5'
+    );
   });
 });

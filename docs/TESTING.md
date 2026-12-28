@@ -14,36 +14,47 @@ ReconAuditor AI combines strict TypeScript compilation, `node:test` engine suite
 | :--- | :--- | :--- |
 | **TypeScript (`tsc --noEmit`)** | Passing (CI) | **0 errors** across all 14 maximum strictness flags in `tsconfig.json` |
 | **Engine unit tests (`node:test`)** | Passing (CI) | **38/38 passed** across 16 suites (`tests/*.test.ts`) |
-| **Vitest + v8 coverage** | Passing (CI) | **15/15 passed** across 3 files (`tests/unit/*.spec.ts`, `tests/components/*.spec.tsx`) |
-| **Production build (`vite build`)** | Passing (CI) | `index-*.js` **319.22 kB** (`95.27 kB` gzip) under `NODE_ENV=production` |
+| **Vitest + v8 coverage** | Passing (CI) | **45/45 passed** across 8 files (`tests/unit/*.spec.ts`, `tests/components/*.spec.tsx`) |
+| **Production build (`vite build`)** | Passing (CI) | `index-*.js` **319.44 kB** (`95.34 kB` gzip) under `NODE_ENV=production` |
 | **Biome lint (`npm run lint:biome`)** | Passing (CI) | **0 errors** across 38 files (17 non-blocking warnings, 10 infos) |
 | **Playwright E2E (`npm run test:e2e`)** | Local-only | Ready (`1280×800` & `390×844`); awaiting `npx playwright install chromium` |
 
 ---
 
-## Vitest v8 Coverage Baseline (Scoped)
+## Vitest v8 Coverage Baseline (Scoped vs. `src/lib/*`)
 
-The `Coverage` badge in `README.md` reflects the verified **Vitest v8 baseline on the scoped modules** configured in `vitest.config.ts`—no external coverage service (such as Codecov or Coveralls) is wired yet:
+The `Coverage` badge in `README.md` reflects the verified **Vitest v8 baseline across the 11 targeted files** configured in `vitest.config.ts` (all 7 `src/lib/*` modules + 4 `src/components/wizard/*` modules)—no external coverage service (such as Codecov or Coveralls) is wired yet. Generated reports (`coverage/`, `test-results/`, and local `docs/tests/` logs) are gitignored.
 
-| Metric | Verified Baseline | Enforced Threshold |
+| Scope / Metric | Verified Baseline | Enforced Threshold |
 | :--- | ---: | ---: |
-| **Lines** | `94.84%` | `90%` |
-| **Statements** | `93.95%` | `90%` |
-| **Branches** | `83.05%` | `80%` |
-| **Functions** | `83.33%` | `80%` |
+| **All 11 targeted files — Lines** | `100.00%` | `100%` |
+| **All 11 targeted files — Functions** | `100.00%` | `100%` |
+| **All 11 targeted files — Statements** | `98.63%` | `98%` |
+| **All 11 targeted files — Branches** | `93.20%` | `93%` |
+| **7 fully covered scoped files (`formatters.ts`, `storage.ts`, `sampleData.ts`, 4 wizard modules)** | `100 / 100 / 100 / 100` | `100 / 100 / 100 / 100` (per-file) |
+
+Subtotal by directory from `npm run test:coverage`:
+
+- **`src/components/wizard/` (4 files):** `100.00%` Stmts | `100.00%` Branch | `100.00%` Funcs | `100.00%` Lines
+- **`src/lib/` (7 files):** `98.59%` Stmts | `92.36%` Branch | `100.00%` Funcs | `100.00%` Lines
 
 Per-file breakdown from `npm run test:coverage`:
 
-| File | Stmts | Branch | Funcs | Lines |
-| :--- | ---: | ---: | ---: | ---: |
-| `src/lib/formatters.ts` | `100.00%` | `97.82%` | `100.00%` | `100.00%` |
-| `src/lib/storage.ts` | `98.07%` | `76.92%` | `100.00%` | `98.98%` |
-| `src/components/wizard/TextPreviewModal.tsx` | `100.00%` | `87.50%` | `100.00%` | `100.00%` |
-| `src/components/wizard/WizardStepper.tsx` | `100.00%` | `91.93%` | `100.00%` | `100.00%` |
-| `src/components/wizard/SchemaMappingTable.tsx` | `89.47%` | `77.94%` | `83.33%` | `88.88%` |
-| `src/components/wizard/MatchRulesForm.tsx` | `52.63%` | `71.73%` | `47.05%` | `53.33%` |
+| File | Stmts | Branch | Funcs | Lines | Gate |
+| :--- | ---: | ---: | ---: | ---: | :--- |
+| `src/components/wizard/MatchRulesForm.tsx` | `100.00%` | `100.00%` | `100.00%` | `100.00%` | `100/100/100/100` |
+| `src/components/wizard/SchemaMappingTable.tsx` | `100.00%` | `100.00%` | `100.00%` | `100.00%` | `100/100/100/100` |
+| `src/components/wizard/TextPreviewModal.tsx` | `100.00%` | `100.00%` | `100.00%` | `100.00%` | `100/100/100/100` |
+| `src/components/wizard/WizardStepper.tsx` | `100.00%` | `100.00%` | `100.00%` | `100.00%` | `100/100/100/100` |
+| `src/lib/formatters.ts` | `100.00%` | `100.00%` | `100.00%` | `100.00%` | `100/100/100/100` |
+| `src/lib/sampleData.ts` | `100.00%` | `100.00%` | `100.00%` | `100.00%` | `100/100/100/100` |
+| `src/lib/storage.ts` | `100.00%` | `100.00%` | `100.00%` | `100.00%` | `100/100/100/100` |
+| `src/lib/batchHistory.ts` | `100.00%` | `98.88%` | `100.00%` | `100.00%` | global `100/100/98/93` |
+| `src/lib/geminiClient.ts` | `100.00%` | `94.24%` | `100.00%` | `100.00%` | global `100/100/98/93` |
+| `src/lib/reconciliation.ts` | `97.89%` | `90.85%` | `100.00%` | `100.00%` | global `100/100/98/93` |
+| `src/lib/fileParsers.ts` | `97.86%` | `88.62%` | `100.00%` | `100.00%` | global `100/100/98/93` |
 
-Expanding Vitest coverage to **100%** across all `src/lib/*` modules and route views is tracked in [Roadmap](ROADMAP.md).
+Remaining uncovered statements/branches in `batchHistory.ts`, `geminiClient.ts`, `reconciliation.ts`, and `fileParsers.ts` are defensive guards required by strict TypeScript (`noUncheckedIndexedAccess`, nullish fallbacks, and catch-type checks) with zero `!` assertions or `/* v8 ignore */` suppressions. `src/views/*` and `src/App.tsx` remain outside the blocking 100% gate and are tracked alongside Playwright E2E in [Roadmap](ROADMAP.md).
 
 ---
 
@@ -75,7 +86,7 @@ npm run test:e2e
 | `npm run lint:biome` | Run Biome `2.6.12` lint on `src/` (run in CI; 0 errors, 17 warnings, 10 infos) |
 | `npm test` | Run `node:test` unit suites (`tests/*.test.ts`, run in CI) |
 | `npm run test:vitest` | Run Vitest unit & React Testing Library component specs |
-| `npm run test:coverage` | Run Vitest with v8 coverage and enforced `90/90/80/80` thresholds (run in CI) |
+| `npm run test:coverage` | Run Vitest with v8 coverage (global `100` lines / `100` funcs / `98` stmts / `93` branches; per-file `100/100/100/100` on 7 scoped files; run in CI) |
 | `npm run test:e2e` | Run Playwright smoke spec on desktop & `390×844` mobile *(requires Chromium)* |
 | `npm run check` | Run `lint`, `npm test`, and `vite build` together |
 | `npm run build` | Build the production bundle into `dist/` *(pass `NODE_ENV=production` if shell defaults to dev)* |

@@ -153,7 +153,7 @@ export async function testGeminiConnection(
     return {
       ok: false,
       latencyMs: 0,
-      mode: demoMode ? 'demo' : 'live',
+      mode: 'live',
       message: 'Enter a Gemini API key or enable Demo Mode.',
     };
   }
