@@ -93,6 +93,7 @@ export function AuditLogsView({
             variant="secondary"
             icon="download"
             onClick={handleExport}
+            disabled={filteredLogs.length === 0}
             className="w-full sm:w-auto"
           >
             Export Logs CSV
@@ -230,8 +231,15 @@ export function AuditLogsView({
                   {filteredLogs.map((entry) => (
                     <tr
                       key={entry.id}
+                      tabIndex={0}
                       onClick={() => setSelectedLog(entry)}
-                      className="cursor-pointer hover:bg-light-surface-container-low transition-colors duration-120 ease-out"
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          setSelectedLog(entry);
+                        }
+                      }}
+                      className="cursor-pointer hover:bg-light-surface-container-low focus:outline-none focus-visible:bg-light-primary-container/30 transition-colors duration-120 ease-out"
                     >
                       <td className="px-gutter-lg py-gutter-md font-mono text-mono-sm text-light-on-surface-variant tabular-nums whitespace-nowrap align-top">
                         {entry.timestampUtc}

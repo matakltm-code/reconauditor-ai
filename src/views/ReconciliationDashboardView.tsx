@@ -200,19 +200,24 @@ export function ReconciliationDashboardView({
 
   const handleRefreshAi = async () => {
     setRefreshingAi(true);
-    const res = await generateBatchInsightNarrative(
-      activeBatch,
-      apiKey,
-      settings.demoMode
-    );
-    onUpdateNarrative(activeBatch.id, res.text);
-    setRefreshingAi(false);
-    onNotify(
-      res.usedAi ? 'success' : 'info',
-      res.usedAi
-        ? 'Updated AI Audit Insights via Gemini.'
-        : 'Refreshed summary locally (enable BYOK key for live Gemini insights).'
-    );
+    try {
+      const res = await generateBatchInsightNarrative(
+        activeBatch,
+        apiKey,
+        settings.demoMode
+      );
+      onUpdateNarrative(activeBatch.id, res.text);
+      onNotify(
+        res.usedAi ? 'success' : 'info',
+        res.usedAi
+          ? 'Updated AI Audit Insights via Gemini.'
+          : 'Refreshed summary locally (enable BYOK key for live Gemini insights).'
+      );
+    } catch {
+      onNotify('danger', 'Failed to refresh AI audit insights. Please try again.');
+    } finally {
+      setRefreshingAi(false);
+    }
   };
 
   const dashFilled = Math.max(0, Math.min(100, activeBatch.matchRatePct));
@@ -266,6 +271,7 @@ export function ReconciliationDashboardView({
               variant="secondary"
               icon="download"
               onClick={handleExportCsv}
+              disabled={activeBatch.exceptions.length === 0}
               className="flex-1 sm:flex-none"
             >
               Export CSV
@@ -634,7 +640,9 @@ export function ReconciliationDashboardView({
                 <tbody className="divide-y divide-light-outline-variant">
                   {filteredExceptions.map((exc) => {
                     const actionLabel =
-                      exc.status !== 'open'
+                      exc.status === 'flagged'
+                        ? 'Flagged'
+                        : exc.status !== 'open'
                         ? 'Resolved'
                         : exc.category === 'fee_mismatch'
                         ? 'Review'

@@ -9,6 +9,8 @@ import { extractStatementRowsWithGemini } from './geminiClient';
 import { detectDelimiter, parseCsvText } from './reconciliation';
 
 export const MAX_UPLOAD_SIZE_BYTES = 15 * 1024 * 1024; // 15 MB client-side safety guardrail
+export const MAX_WORKSHEET_ROWS = 50_000;
+export const MAX_WORKSHEET_COLS = 100;
 
 export const ACCEPTED_EXTENSIONS = [
   '.csv',
@@ -212,7 +214,7 @@ function makeUniqueHeaders(rawHeaders: string[]): string[] {
 }
 
 /**
- * Converts a 2D cell matrix (e.g. from SheetJS or DOCX HTML tables) into
+ * Converts a 2D cell matrix (e.g. from ExcelJS or DOCX HTML tables) into
  * headers + row objects. Automatically skips leading blank rows and single-cell
  * report title banners so real column headers are promoted cleanly.
  */
@@ -504,6 +506,29 @@ export interface IngestionResult {
   error?: string;
 }
 
+function unwrapExcelCellValue(raw: unknown): unknown {
+  if (raw === null || raw === undefined) return '';
+  if (raw instanceof Date) return raw;
+  if (typeof raw !== 'object') return raw;
+
+  const obj = raw as Record<string, unknown>;
+  if ('result' in obj && obj['result'] !== undefined) {
+    return unwrapExcelCellValue(obj['result']);
+  }
+  if (Array.isArray(obj['richText'])) {
+    return (obj['richText'] as Array<{ text?: unknown }>)
+      .map((part) => (typeof part.text === 'string' ? part.text : ''))
+      .join('');
+  }
+  if ('text' in obj && obj['text'] !== undefined) {
+    return unwrapExcelCellValue(obj['text']);
+  }
+  if ('error' in obj) {
+    return '';
+  }
+  return '';
+}
+
 async function parseSpreadsheetBuffer(
   buffer: ArrayBuffer,
   fileName: string,
@@ -512,10 +537,13 @@ async function parseSpreadsheetBuffer(
   formatLabel: string,
   requestedSheet?: string
 ): Promise<IngestionResult> {
-  const XLSX = await import('xlsx');
-  const workbook = XLSX.read(buffer, { type: 'array', cellDates: true });
-  const sheetNames = workbook.SheetNames;
-  if (!sheetNames || sheetNames.length === 0) {
+  const ExcelJSModule = await import('exceljs');
+  const ExcelJS = ExcelJSModule.default ?? ExcelJSModule;
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.load(buffer.slice(0));
+
+  const sheetNames = workbook.worksheets.map((ws) => ws.name);
+  if (sheetNames.length === 0) {
     return {
       ok: false,
       dataset: null,
@@ -532,12 +560,47 @@ async function parseSpreadsheetBuffer(
     requestedSheet && sheetNames.includes(requestedSheet)
       ? requestedSheet
       : sheetNames[0];
-  const worksheet = workbook.Sheets[activeSheet];
-  const matrix = XLSX.utils.sheet_to_json<unknown[]>(worksheet, {
-    header: 1,
-    raw: false,
-    defval: '',
-    blankrows: false,
+  const worksheet = workbook.getWorksheet(activeSheet);
+  if (!worksheet) {
+    return {
+      ok: false,
+      dataset: null,
+      status: 'error',
+      statusMessage: `Worksheet "${activeSheet}" could not be read.`,
+      format: formatLabel,
+      category: 'spreadsheet',
+      parserMode: 'local_xlsx',
+      error: `${fileName} worksheet "${activeSheet}" is unavailable.`,
+    };
+  }
+
+  if (worksheet.rowCount > MAX_WORKSHEET_ROWS) {
+    return {
+      ok: false,
+      dataset: null,
+      status: 'error',
+      statusMessage: `Worksheet "${activeSheet}" exceeds the ${MAX_WORKSHEET_ROWS.toLocaleString()}-row browser safety limit.`,
+      format: formatLabel,
+      category: 'spreadsheet',
+      parserMode: 'local_xlsx',
+      error: `${fileName} has ${worksheet.rowCount.toLocaleString()} rows. Split or export smaller CSV chunks for local processing.`,
+    };
+  }
+
+  const colLimit = Math.min(Math.max(worksheet.columnCount, 1), MAX_WORKSHEET_COLS);
+  const matrix: unknown[][] = [];
+  worksheet.eachRow({ includeEmpty: false }, (row) => {
+    if (matrix.length >= MAX_WORKSHEET_ROWS) return;
+    const rowCells: unknown[] = [];
+    let hasValue = false;
+    for (let c = 1; c <= colLimit; c++) {
+      const value = unwrapExcelCellValue(row.getCell(c).value);
+      rowCells.push(value);
+      if (value !== '' && value !== null && value !== undefined) {
+        hasValue = true;
+      }
+    }
+    if (hasValue) matrix.push(rowCells);
   });
 
   const tabular = normalizeTabularMatrix(matrix);
@@ -709,7 +772,8 @@ export interface IngestFileParams {
 /**
  * Multi-format client-side ingestion orchestrator.
  * - CSV / TSV: deterministic delimiter-auto-detected parser
- * - XLSX / XLS: SheetJS in-browser parser with multi-sheet support
+ * - XLSX: ExcelJS in-browser parser with multi-sheet support and row/col limits
+ * - XLS (legacy binary): friendly guidance to re-save as .xlsx or .csv
  * - DOCX: mammoth HTML table + raw text extraction
  * - PDF: pdf.js text-layer extraction, falling back to BYOK Gemini multimodal OCR
  * - Images / Scanned PDFs / Messy DOC & RTF: BYOK Gemini extraction or safe fallback notice
@@ -797,8 +861,8 @@ export async function ingestSourceFile(
       };
     }
 
-    // 2. XLSX / XLS (SheetJS local, multi-sheet aware)
-    if (info.ext === '.xlsx' || info.ext === '.xls') {
+    // 2. XLSX (ExcelJS local, multi-sheet aware) & legacy .XLS guard
+    if (info.ext === '.xlsx') {
       const buffer = await file.arrayBuffer();
       return await parseSpreadsheetBuffer(
         buffer,
@@ -808,6 +872,19 @@ export async function ingestSourceFile(
         info.formatLabel,
         sheetName
       );
+    }
+
+    if (info.ext === '.xls') {
+      return {
+        ok: false,
+        dataset: null,
+        status: 'needs_review',
+        statusMessage:
+          'Legacy binary .xls workbooks are no longer parsed locally for security. Please re-save as .xlsx or export as .csv and upload again.',
+        format: 'XLS',
+        category: 'spreadsheet',
+        parserMode: 'local_xlsx',
+      };
     }
 
     // 3. TXT / RTF (local text extraction, optional Gemini fallback for messy layouts)

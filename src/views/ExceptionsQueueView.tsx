@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type {
   AuditBatch,
   AuditException,
@@ -9,7 +9,11 @@ import type {
   WorkspaceSettings,
 } from '../types';
 import { compareWithPriorBatch } from '../lib/batchHistory';
-import { downloadCsv, formatMoney } from '../lib/formatters';
+import {
+  downloadCsv,
+  formatCurrencySymbol,
+  formatMoney,
+} from '../lib/formatters';
 import { explainExceptionWithGemini } from '../lib/geminiClient';
 import { isNoiseException } from '../lib/reconciliation';
 import {
@@ -118,6 +122,31 @@ export function ExceptionsQueueView({
   const [hideNoise, setHideNoise] = useState(true);
   const [autoAdvance, setAutoAdvance] = useState(true);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const noteFlushTimerRef = useRef<number | null>(null);
+  const pendingNoteRef = useRef<{
+    batchId: string;
+    exceptionId: string;
+    note: string;
+  } | null>(null);
+
+  const flushPendingNote = () => {
+    if (noteFlushTimerRef.current !== null) {
+      window.clearTimeout(noteFlushTimerRef.current);
+      noteFlushTimerRef.current = null;
+    }
+    if (pendingNoteRef.current) {
+      const pending = pendingNoteRef.current;
+      pendingNoteRef.current = null;
+      onUpdateExceptionNote(pending.batchId, pending.exceptionId, pending.note);
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      flushPendingNote();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     setBatchFilter(initialBatchFilter);
@@ -191,7 +220,9 @@ export function ExceptionsQueueView({
   }, [filteredList, selectedId]);
 
   useEffect(() => {
+    flushPendingNote();
     setDraftNote(selectedException?.resolutionNote ?? '');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedException?.id, selectedException?.resolutionNote]);
 
   const selectedBatch = useMemo(() => {
@@ -247,7 +278,8 @@ export function ExceptionsQueueView({
   };
 
   const handleAction = (status: ResolutionStatus) => {
-    if (!selectedException) return;
+    if (!selectedException || selectedException.status === status) return;
+    flushPendingNote();
     if (status === 'fee_written_off' || status === 'flagged') {
       setPendingAction({
         status,
@@ -307,25 +339,30 @@ export function ExceptionsQueueView({
   const handleExplainWithAi = async () => {
     if (!selectedException) return;
     setExplaining(true);
-    const res = await explainExceptionWithGemini(
-      selectedException,
-      apiKey,
-      settings.demoMode
-    );
-    onUpdateExceptionAiNote(
-      selectedException.batchId,
-      selectedException.id,
-      res.note
-    );
-    setExplaining(false);
-    onNotify(
-      res.usedAi ? 'success' : 'info',
-      res.usedAi
-        ? `Updated AI note for ${selectedException.referenceId} via Gemini.`
-        : settings.demoMode
-        ? 'Demo Mode active — showing pre-computed audit explanation.'
-        : 'No Gemini API key configured — add a key in Settings for live explanations.'
-    );
+    try {
+      const res = await explainExceptionWithGemini(
+        selectedException,
+        apiKey,
+        settings.demoMode
+      );
+      onUpdateExceptionAiNote(
+        selectedException.batchId,
+        selectedException.id,
+        res.note
+      );
+      onNotify(
+        res.usedAi ? 'success' : 'info',
+        res.usedAi
+          ? `Updated AI note for ${selectedException.referenceId} via Gemini.`
+          : settings.demoMode
+          ? 'Demo Mode active — showing pre-computed audit explanation.'
+          : 'No Gemini API key configured — add a key in Settings for live explanations.'
+      );
+    } catch {
+      onNotify('danger', 'Failed to refresh AI explanation. Please try again.');
+    } finally {
+      setExplaining(false);
+    }
   };
 
   const tabs: Array<{ id: QueueTab; label: string; count: number }> = [
@@ -386,6 +423,7 @@ export function ExceptionsQueueView({
               variant="secondary"
               icon="download"
               onClick={handleExportCsv}
+              disabled={filteredList.length === 0}
               className="w-full sm:w-auto"
             >
               Export Exceptions CSV
@@ -477,7 +515,7 @@ export function ExceptionsQueueView({
             className="w-4 h-4 rounded border-light-outline-variant text-light-primary focus:ring-light-primary"
           />
           <span className="font-label text-label-sm text-light-on-surface whitespace-nowrap">
-            Hide $0 entries
+            Hide {formatCurrencySymbol(inspectorCurrency)}0 entries
           </span>
           {hiddenNoiseCount > 0 && hideNoise && (
             <span className="font-mono text-[10.5px] px-1.5 py-0.5 rounded-full bg-light-surface-container text-light-on-surface-variant tabular-nums">
@@ -529,9 +567,16 @@ export function ExceptionsQueueView({
                     return (
                       <tr
                         key={exc.id}
+                        tabIndex={0}
                         aria-selected={isSelected}
                         onClick={() => setSelectedId(exc.id)}
-                        className={`cursor-pointer transition-colors duration-120 ease-out ${
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            setSelectedId(exc.id);
+                          }
+                        }}
+                        className={`cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-light-primary transition-colors duration-120 ease-out ${
                           isSelected
                             ? 'bg-light-primary-container'
                             : 'hover:bg-light-surface-container-low'
@@ -783,12 +828,19 @@ export function ExceptionsQueueView({
                   rows={2}
                   value={draftNote}
                   onChange={(e) => {
-                    setDraftNote(e.target.value);
-                    onUpdateExceptionNote(
-                      selectedException.batchId,
-                      selectedException.id,
-                      e.target.value
-                    );
+                    const nextNote = e.target.value;
+                    setDraftNote(nextNote);
+                    pendingNoteRef.current = {
+                      batchId: selectedException.batchId,
+                      exceptionId: selectedException.id,
+                      note: nextNote,
+                    };
+                    if (noteFlushTimerRef.current !== null) {
+                      window.clearTimeout(noteFlushTimerRef.current);
+                    }
+                    noteFlushTimerRef.current = window.setTimeout(() => {
+                      flushPendingNote();
+                    }, 300);
                   }}
                   placeholder="Add finance controller notes for audit trail..."
                   className="w-full rounded-sm border border-light-outline-variant bg-light-surface px-gutter-md py-gutter-sm font-body text-body-sm text-light-on-surface focus:border-light-primary focus:outline-none focus:ring-1 focus:ring-light-primary"
@@ -828,22 +880,29 @@ export function ExceptionsQueueView({
                   <Button
                     variant="ghostDanger"
                     icon="flag"
+                    disabled={selectedException.status === 'flagged'}
                     onClick={() => handleAction('flagged')}
                     className="w-full sm:w-auto"
                   >
-                    Flag for Finance
+                    {selectedException.status === 'flagged'
+                      ? 'Flagged for Finance'
+                      : 'Flag for Finance'}
                   </Button>
                   <Button
                     variant="secondary"
                     icon="receipt_long"
+                    disabled={selectedException.status === 'fee_written_off'}
                     onClick={() => handleAction('fee_written_off')}
                     className="w-full sm:w-auto"
                   >
-                    Write Off Fee
+                    {selectedException.status === 'fee_written_off'
+                      ? 'Fee Written Off'
+                      : 'Write Off Fee'}
                   </Button>
                   <Button
                     variant="primary"
                     icon="check"
+                    disabled={selectedException.status === 'matched'}
                     onClick={() => handleAction('matched')}
                     className="w-full sm:w-auto"
                   >

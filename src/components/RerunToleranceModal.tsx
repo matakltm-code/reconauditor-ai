@@ -53,6 +53,19 @@ export function RerunToleranceModal({
     setNextCurrency(batch.currency ?? defaultCurrency);
   }, [batch, existingBatches, defaultCurrency]);
 
+  const trimmedId = nextId.trim();
+  const isDuplicateId =
+    trimmedId.length > 0 &&
+    existingBatches.some(
+      (b) => b.id.trim().toLowerCase() === trimmedId.toLowerCase()
+    );
+  const idError =
+    trimmedId.length === 0
+      ? 'Batch ID is required.'
+      : isDuplicateId
+      ? 'A batch with this ID already exists. Choose a unique ID.'
+      : null;
+
   return (
     <Modal
       open={Boolean(batch)}
@@ -80,14 +93,16 @@ export function RerunToleranceModal({
               variant="primary"
               size="sm"
               icon="play_arrow"
-              onClick={() =>
+              disabled={Boolean(idError)}
+              onClick={() => {
+                if (idError) return;
                 onConfirm(batch, rules, {
-                  id: nextId.trim() || batch.id,
+                  id: trimmedId,
                   title: nextTitle.trim() || `${batch.title} (Re-run)`,
                   periodLabel: nextPeriod.trim() || batch.periodLabel,
                   currency: nextCurrency,
-                })
-              }
+                });
+              }}
               className="w-full sm:w-auto"
             >
               Execute Re-run
@@ -141,8 +156,21 @@ export function RerunToleranceModal({
                 type="text"
                 value={nextId}
                 onChange={(e) => setNextId(e.target.value)}
-                className="rounded-sm border border-light-outline-variant bg-light-surface px-gutter-md py-gutter-xs font-mono text-mono-sm text-light-on-surface focus:border-light-primary focus:outline-none focus:ring-1 focus:ring-light-primary"
+                aria-invalid={Boolean(idError)}
+                className={`rounded-sm border bg-light-surface px-gutter-md py-gutter-xs font-mono text-mono-sm text-light-on-surface focus:outline-none focus:ring-1 ${
+                  idError
+                    ? 'border-status-danger focus:border-status-danger focus:ring-status-danger'
+                    : 'border-light-outline-variant focus:border-light-primary focus:ring-light-primary'
+                }`}
               />
+              {idError && (
+                <span
+                  role="alert"
+                  className="font-body text-[11px] text-status-danger"
+                >
+                  {idError}
+                </span>
+              )}
             </label>
             <label className="flex flex-col gap-gutter-xs">
               <span className="font-label text-label-sm text-light-on-surface">

@@ -443,6 +443,21 @@ export default function App() {
     notify('info', 'Restored default Q4 2026 dataset.');
   };
 
+  const handleDeleteAllLocalData = () => {
+    resetWorkspaceData();
+    setBatches([]);
+    setLogs([]);
+    setActiveBatchId('');
+    setQueueBatchFilter('all');
+    setQueueExceptionId(null);
+    setSettings((prev) => ({ ...prev, demoMode: false }));
+    notify(
+      'info',
+      'Deleted all saved audits and activity logs. Returned to empty workspace.',
+      'Local Data Cleared'
+    );
+  };
+
   return (
     <div className="min-h-screen flex flex-col bg-light-background text-light-on-background">
       <TopNav
@@ -564,6 +579,7 @@ export default function App() {
           onClearKey={handleClearKey}
           onUpdateSettings={(next) => setSettings(next)}
           onResetSampleData={handleResetSampleData}
+          onDeleteAllLocalData={handleDeleteAllLocalData}
           onLogEvent={appendLog}
           onNotify={notify}
         />

@@ -60,7 +60,12 @@ export class ErrorBoundary extends Component<Props, State> {
           </div>
           <p className="font-body text-body-sm text-light-on-surface-variant">
             ReconAuditor AI encountered an unexpected client-side error. Your
-            browser-stored API key has not been touched.
+            browser-stored API key has not been touched. Choosing{' '}
+            <strong className="font-medium text-light-on-surface">
+              Reset Local Data
+            </strong>{' '}
+            will permanently remove all saved audits, custom resolutions, and
+            activity logs from this browser.
           </p>
           <pre className="p-gutter-md rounded bg-light-surface-container-low border border-light-outline-variant font-mono text-mono-sm text-light-on-surface-variant overflow-x-auto">
             {this.state.message}
@@ -69,6 +74,7 @@ export class ErrorBoundary extends Component<Props, State> {
             <button
               type="button"
               onClick={this.handleResetAndReload}
+              title="Permanently clears saved audits and activity logs from this browser"
               className="px-gutter-md py-gutter-sm rounded-sm bg-light-surface text-status-danger border border-light-outline-variant hover:bg-status-danger-container font-label text-label-lg"
             >
               Reset Local Data

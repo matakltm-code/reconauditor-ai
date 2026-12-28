@@ -13,11 +13,11 @@ Thank you for your interest in contributing to **ReconAuditor AI**!
    ```bash
    npm run dev
    ```
-4. Before opening a pull request, verify types and the production build:
+4. Before opening a pull request, verify types, tests, and the production build:
    ```bash
-   npm run typecheck
-   npm run build
+   npm run check
    ```
+   (Runs `npm run lint`, `npm test`, and `npm run build`.)
 
 ## Guidelines
 
@@ -32,5 +32,6 @@ Thank you for your interest in contributing to **ReconAuditor AI**!
 For questions about contributing or project direction, contact the maintainer:
 
 - **Micheal Ataklt**
-- Email: [matakltm.code@gmail.com](mailto:matakltm.code@gmail.com)
-- Phone: [0913833334](tel:0913833334)
+- GitHub Issues: [github.com/matakltm-code/reconauditor-ai/issues](https://github.com/matakltm-code/reconauditor-ai/issues)
+- GitHub Discussions: [github.com/matakltm-code/reconauditor-ai/discussions](https://github.com/matakltm-code/reconauditor-ai/discussions)
+- LinkedIn: [linkedin.com/in/matakltm-code](https://www.linkedin.com/in/matakltm-code/)

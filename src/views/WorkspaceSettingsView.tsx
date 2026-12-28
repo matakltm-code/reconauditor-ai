@@ -28,6 +28,7 @@ interface WorkspaceSettingsViewProps {
   onClearKey: () => void;
   onUpdateSettings: (next: WorkspaceSettings) => void;
   onResetSampleData: () => void;
+  onDeleteAllLocalData: () => void;
   onLogEvent: (
     eventType: string,
     details: string,
@@ -45,6 +46,7 @@ export function WorkspaceSettingsView({
   onClearKey,
   onUpdateSettings,
   onResetSampleData,
+  onDeleteAllLocalData,
   onLogEvent,
   onNotify,
 }: WorkspaceSettingsViewProps) {
@@ -77,6 +79,7 @@ export function WorkspaceSettingsView({
       : 'No Gemini API key saved · Enable Demo Mode or enter a key above',
   }));
   const [confirmReset, setConfirmReset] = useState(false);
+  const [confirmDeleteAll, setConfirmDeleteAll] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(initialAboutOpen);
 
   useEffect(() => {
@@ -167,26 +170,34 @@ export function WorkspaceSettingsView({
 
   const handleTest = async () => {
     setTesting(true);
-    const res = await testGeminiConnection(keyInput, demoMode);
-    setTesting(false);
-    setFeedback({
-      tone: res.ok ? 'success' : 'danger',
-      text: res.message,
-    });
-    if (res.ok && res.mode === 'live') {
-      onLogEvent(
-        'BYOK_KEY_VERIFIED',
-        `Browser-local Gemini key ${maskApiKey(keyInput)} tested (${
-          res.latencyMs
-        }ms). Never transmitted to backend.`,
-        'security'
-      );
-    } else if (!res.ok) {
-      onLogEvent(
-        'BYOK_KEY_TEST_FAILED',
-        `Connection test failed for ${maskApiKey(keyInput)}.`,
-        'warning'
-      );
+    try {
+      const res = await testGeminiConnection(keyInput, demoMode);
+      setFeedback({
+        tone: res.ok ? 'success' : 'danger',
+        text: res.message,
+      });
+      if (res.ok && res.mode === 'live') {
+        onLogEvent(
+          'BYOK_KEY_VERIFIED',
+          `Browser-local Gemini key ${maskApiKey(keyInput)} tested (${
+            res.latencyMs
+          }ms). Never transmitted to backend.`,
+          'security'
+        );
+      } else if (!res.ok) {
+        onLogEvent(
+          'BYOK_KEY_TEST_FAILED',
+          `Connection test failed for ${maskApiKey(keyInput)}.`,
+          'warning'
+        );
+      }
+    } catch {
+      setFeedback({
+        tone: 'danger',
+        text: 'Unable to complete connection test. Please check your network and try again.',
+      });
+    } finally {
+      setTesting(false);
     }
   };
 
@@ -523,6 +534,7 @@ export function WorkspaceSettingsView({
           <Button
             variant="ghostDanger"
             icon="delete"
+            disabled={!apiKey && !keyInput.trim()}
             onClick={() => setConfirmClearOpen(true)}
             className="scroll-mb-32 w-full sm:w-auto"
           >
@@ -645,17 +657,26 @@ export function WorkspaceSettingsView({
 
         <footer className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-gutter-sm sm:gap-gutter-md pt-gutter-md border-t border-light-outline-variant">
           <span className="font-body text-body-sm text-light-on-surface-variant">
-            Resetting restores the default Q4 2026 batches and clears custom
-            overrides.
+            Load sample Q4 2026 batches or wipe all saved audits and logs to return to an empty workspace.
           </span>
-          <Button
-            variant="ghostDanger"
-            icon="restart_alt"
-            onClick={() => setConfirmReset(true)}
-            className="w-full sm:w-auto shrink-0"
-          >
-            Reset Sample Dataset
-          </Button>
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-gutter-xs sm:gap-gutter-sm shrink-0">
+            <Button
+              variant="secondary"
+              icon="restart_alt"
+              onClick={() => setConfirmReset(true)}
+              className="w-full sm:w-auto"
+            >
+              Reset Sample Dataset
+            </Button>
+            <Button
+              variant="ghostDanger"
+              icon="delete_forever"
+              onClick={() => setConfirmDeleteAll(true)}
+              className="w-full sm:w-auto"
+            >
+              Delete All Local Data
+            </Button>
+          </div>
         </footer>
       </Card>
 
@@ -731,13 +752,26 @@ export function WorkspaceSettingsView({
               matakltm.code@gmail.com
             </a>
             <a
-              href="tel:0913833334"
-              className="inline-flex items-center gap-1.5 text-light-on-surface-variant hover:text-light-primary hover:underline tabular-nums"
+              href="https://github.com/matakltm-code/reconauditor-ai/issues"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 text-light-primary hover:underline"
             >
               <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                call
+                bug_report
               </span>
-              0913833334
+              GitHub Issues (bugs &amp; feature requests)
+            </a>
+            <a
+              href="https://github.com/matakltm-code/reconauditor-ai/discussions"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 text-light-on-surface-variant hover:text-light-primary hover:underline"
+            >
+              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                forum
+              </span>
+              GitHub Discussions
             </a>
             <a
               href="https://github.com/matakltm-code/reconauditor-ai"
@@ -781,6 +815,23 @@ export function WorkspaceSettingsView({
         onConfirm={() => {
           setConfirmReset(false);
           onResetSampleData();
+        }}
+      />
+
+      {/* Confirm Delete All Local Data Modal */}
+      <ConfirmDialog
+        open={confirmDeleteAll}
+        tone="danger"
+        icon="delete_forever"
+        title="Delete All Local Data?"
+        description="This will permanently delete all saved audit batches, custom resolutions, and activity logs from this browser, returning the workspace to its empty-first state."
+        details="Your saved Gemini API key and storage mode preference will remain untouched."
+        confirmLabel="Delete All Data"
+        cancelLabel="Cancel"
+        onCancel={() => setConfirmDeleteAll(false)}
+        onConfirm={() => {
+          setConfirmDeleteAll(false);
+          onDeleteAllLocalData();
         }}
       />
     </main>

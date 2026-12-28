@@ -258,21 +258,12 @@ export function AuditRunsHistoryView({
         title="Audit Runs & Reconciliation History"
         description="Client-side 3-way settlement verification across Internal Ledger, Payment Processors, and Bank Statements."
         actions={
-          <div className="grid grid-cols-2 sm:flex sm:flex-nowrap items-center gap-gutter-sm sm:gap-gutter-md w-full md:w-auto shrink-0">
-            <Button
-              variant="secondary"
-              icon="upload_file"
-              onClick={onStartNewAudit}
-              className="min-w-0 px-gutter-sm sm:px-gutter-lg"
-            >
-              <span className="sm:hidden">Upload Files</span>
-              <span className="hidden sm:inline">Upload Source Files</span>
-            </Button>
+          <div className="flex items-center gap-gutter-sm w-full md:w-auto shrink-0">
             <Button
               variant="primary"
               icon="add"
               onClick={onStartNewAudit}
-              className="min-w-0 px-gutter-sm sm:px-gutter-lg"
+              className="w-full md:w-auto px-gutter-lg"
             >
               <span className="sm:hidden">New Audit</span>
               <span className="hidden sm:inline">New 3-Way Audit</span>
@@ -525,8 +516,8 @@ export function AuditRunsHistoryView({
                 <span className="font-label text-[10.5px] sm:text-[12px] text-light-on-surface-variant truncate">
                   Variance Caught
                 </span>
-                <span className="font-title text-[14px] sm:text-title-md text-light-primary truncate">
-                  {formatMoney(kpis.totalVariance, currency)}
+                <span className="font-title text-[14px] sm:text-title-md text-light-primary break-words">
+                  {varianceText}
                 </span>
               </div>
             </div>
@@ -744,6 +735,7 @@ export function AuditRunsHistoryView({
                   onClick={() => {
                     setSearch('');
                     setStatusFilter('all');
+                    setSortMode('newest');
                   }}
                 >
                   Reset filters

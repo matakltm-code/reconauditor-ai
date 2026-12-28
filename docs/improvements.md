@@ -10,15 +10,15 @@
 
 | Dimension | Current State | Target Before Public Launch | Priority |
 | :--- | :--- | :--- | :--- |
-| **Core Features & Buttons** | Almost all actions work end-to-end; 15 concrete UX/edge-case button bugs identified below | Zero duplicate/broken/misleading controls; clean keyboard & empty states | **P1** |
-| **Privacy & Secret Hygiene** | API key masking/redaction is strong; **personal phone number (`0913833334`)** & **2.2 MB of raw phone screenshots** are committed in repo | Remove all personal phone numbers & `public/assets/aistudio/` screenshots | **P0** |
-| **Dependency Health** | 4 unused packages (`express`, `@types/express`, `dotenv`, `autoprefixer`); `xlsx@0.18.5` has **2 high-severity advisories** | Remove unused deps; replace/upgrade `xlsx` | **P0** |
-| **Documentation Accuracy** | `README.md` is stale vs. actual app (claims `TypeScript Strict`, `sessionStorage` default, demo-first launch, CSV-only, template downloads) | Sync `README.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, add screenshots/GIF & `og:image` | **P0** |
-| **LinkedIn Social Preview** | `index.html` sets `twitter:card="summary_large_image"` with **no `og:image` or `twitter:image`** | Add branded `1200×630` preview image so LinkedIn renders a crisp card | **P1** |
-| **TypeScript Strictness** | `tsconfig.json` lacks `"strict": true` (0 errors under `--strict`, **232 errors** under max strictness) | Enable full strict compiler flags + ESLint/Biome & pass with 0 errors | **P1** |
-| **Test Coverage** | 34/34 unit tests pass, **73.78% lines / 76.69% branches** across 6 lib files only; **0% on `storage.ts`, `App.tsx`, views, and components** | **100% lines / branches / functions** on `src/lib/*`, component tests + Playwright E2E for every button | **P2** |
-| **Accessibility (a11y)** | Good ARIA basics, but `Modal` lacks focus trap & proper `aria-labelledby` wiring; table rows lack keyboard activation | Full keyboard support, focus management, WCAG AA contrast verification | **P2** |
-| **Performance & Maintainability** | `NewAuditWizardView.tsx` is **2,238 lines**; production bundle chunks exceed 500 kB; `vite.config.ts` uses `__dirname` | Split giant files, lazy-load heavy parsers (`pdfjs-dist`, `mammoth`, `xlsx`), fix Vite warning | **P2** |
+| **Core Features & Buttons** | P1 fixes **Done** (duplicate header CTA removed, disabled guards, `try/finally`, keyboard rows, debounced notes, ISO week ID, `Delete All Local Data`) | Zero duplicate/broken/misleading controls; clean keyboard & empty states | **P1 — Done** |
+| **Privacy & Secret Hygiene** | **Done** — personal phone number (`0913833334`) & `public/assets/aistudio/` raw screenshots removed | Remove all personal phone numbers & `public/assets/aistudio/` screenshots | **P0 — Done** |
+| **Dependency Health** | **Done** — removed `express`, `@types/express`, `dotenv`, `autoprefixer`, migrated `xlsx@0.18.5` → `exceljs@4.4.0` with row/col guardrails | Remove unused deps; replace/upgrade `xlsx` | **P0 — Done** |
+| **Documentation Accuracy** | **Done** — `README.md`, `SECURITY.md`, `CONTRIBUTING.md`, `CHANGELOG.md` synced (`localStorage` default, empty-first launch, multi-format parsing, `npm run check`) | Sync `README.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, add screenshots/GIF & `og:image` | **P0 — Done** *(screenshots/GIF Pending P2)* |
+| **LinkedIn Social Preview** | **Done** — added `public/og-preview.png` (`1200×630`) and wired `og:image`, `og:url`, `twitter:image` in `index.html` | Add branded `1200×630` preview image so LinkedIn renders a crisp card | **P1 — Done** |
+| **TypeScript Strictness** | `tsconfig.json` lacks `"strict": true` (0 errors under `--strict`, **232 errors** under max strictness) | Enable full strict compiler flags + ESLint/Biome & pass with 0 errors | **Pending (P2)** |
+| **Test Coverage** | 34/34 unit tests pass, **73.78% lines / 76.69% branches** across 6 lib files only; **0% on `storage.ts`, `App.tsx`, views, and components** | **100% lines / branches / functions** on `src/lib/*`, component tests + Playwright E2E for every button | **Pending (P2)** |
+| **Accessibility (a11y)** | **Partially Done** — `Modal` focus trap, focus restoration & `useId()` `aria-labelledby` done; keyboard table row activation done | Full keyboard support, focus management, WCAG AA contrast verification | **P1 Done / Full audit Pending (P2)** |
+| **Performance & Maintainability** | `NewAuditWizardView.tsx` is **~2,250 lines**; `exceljs` is dynamically imported; `vite.config.ts` still uses `__dirname` | Split giant files, lazy-load heavy parsers (`pdfjs-dist`, `mammoth`), fix Vite warning | **Pending (P2)** |
 
 ---
 
@@ -41,61 +41,61 @@ Every interactive button, link, tab, toggle, and modal action across the entire 
 | Gear icon (`Workspace settings`) | `TopNav.tsx:113` | OK | Navigates to `settings`. |
 | Footer `About` button | `Footer.tsx:22` | OK | Opens Settings and auto-triggers the About modal. |
 | Toast `Dismiss` (`×`) | `Toast.tsx:89` | OK | Dismisses notification immediately. |
-| ErrorBoundary `Reset Local Data` | `ErrorBoundary.tsx:69` | Needs Fix | Clears batches/logs without a confirmation prompt (acceptable in crash recovery, but copy should note it removes custom audits). |
+| ErrorBoundary `Reset Local Data` | `ErrorBoundary.tsx:69` | Done | Copy and button title now clarify that saved audits, resolutions, and activity logs will be removed while the API key stays untouched. |
 | ErrorBoundary `Reload App` | `ErrorBoundary.tsx:76` | OK | Reloads window. |
-| Modal `Close` (`×`) & backdrop click | `Modal.tsx:71,97` | Needs Fix | Missing focus trap, focus restoration on close, and `aria-labelledby` is `undefined` whenever `titleId` isn't explicitly passed (`PreviousAuditsDrawer`, `RerunToleranceModal`, `ConfirmDialog`). |
+| Modal `Close` (`×`) & backdrop click | `Modal.tsx` | Done | Added Tab/Shift+Tab focus trap, focus restoration on close, and guaranteed `aria-labelledby` fallback via `useId()`. |
 
 ### 2.2 Dashboard / Audit Runs History (`src/views/AuditRunsHistoryView.tsx`)
 | Control | Line(s) | Status | Finding / Fix Needed |
 | :--- | :--- | :--- | :--- |
-| Header `Upload Source Files` & `New 3-Way Audit` | `262–279` | Needs Fix | **Duplicate CTA**: both buttons call the exact same `onStartNewAudit()`. Merge into a single clear primary CTA (or make `Upload Source Files` trigger a quick-upload / template action). |
+| Header `New 3-Way Audit` | `261–271` | Done | Consolidated duplicate header CTA into a single primary button. |
 | 3 KPI icon tooltip buttons (`Audits`, `Match Rate`, `Anomalies`) | `296, 343, 412` | OK | Toggle accessible tooltips; close on outside click or `Escape`. |
 | Empty-state `Start New Audit` / `Load Sample Demo Data` | `464, 473` | OK | Routes to wizard or loads sample showcase batches with Demo Mode. |
 | Filter icon dropdown (`tune`) | `558` | OK | Opens status + sort menu with active count badge. |
 | Dropdown `Reset` | `595` | OK | Resets both `statusFilter` and `sortMode`. |
 | Dropdown status radio items & sort radio items | `611, 654` | OK | Updates filter/sort and closes dropdown. |
 | Active filter chips `×` clear buttons | `695, 715` | OK | Clears individual status or sort override. |
-| Empty-filter `Reset filters` link | `742` | Needs Fix | Clears `search` and `statusFilter`, **but forgets to reset `sortMode`** to `'newest'`. |
+| Empty-filter `Reset filters` link | `742` | Done | Now resets `search`, `statusFilter`, and `sortMode` back to `'newest'`. |
 | Card `Re-run` | `931` | OK | Opens `RerunToleranceModal`. |
 | Card `Duplicate` | `940` | OK | Creates an isolated copy with unique batch ID. |
 | Card `Delete` | `949` | OK | Opens `ConfirmDialog` before deleting. |
 | Card `View Audit Results` | `958` | OK | Selects batch and opens Results view. |
-| `Executive Impact` variance readout | `529` | Needs Fix | Shows only primary currency total without currency code when mixed currencies exist (`USD` + `ETB`). |
+| `Executive Impact` variance readout | `520` | Done | Uses `varianceText` with explicit currency codes / multi-currency breakdown. |
 
 ### 2.3 New 3-Way Audit Wizard (`src/views/NewAuditWizardView.tsx`)
 | Control | Line(s) | Status | Finding / Fix Needed |
 | :--- | :--- | :--- | :--- |
-| Header `Reset / Clear Sample` | `873` | Needs Fix | Opens `ConfirmDialog` correctly, **but label still says "Clear Sample"** even when custom user files are loaded. Rename to `Clear Sources`. |
-| Header `Load Sample Dataset` | `882` | Needs Fix | Only prompts confirmation if custom files or mapping overrides exist; silently overwrites edited `batchId`, `batchTitle`, or `auditNotes`. |
+| Header `Clear Sources` | `873` | Done | Renamed from `Reset / Clear Sample` to `Clear Sources`. |
+| Header `Load Sample Dataset` | `882` | Done | Now also prompts confirmation when `batchId`, `batchTitle`, or `auditNotes` have been edited. |
 | Stepper buttons (`Step 1 / 2 / 3`) | `954` | OK | Sequentially locked until prerequisites are met. |
-| Dropzone file input & drag/drop | `1234, 1279` | Needs Fix | `<input type="file">` is **not disabled while `fb.busy` is true**, allowing overlapping parses on the same slot. |
-| Downloadable sample CSV template links | — | Missing | `README.md` promises template downloads inside the wizard, but no template download button exists before loading a sample. |
-| Compact card `Change / Expand` & `CSV` | `1151, 1169` | OK | Expands slot or exports normalized CSV (deduplicate shared CSV download helper). |
+| Dropzone file input & drag/drop | `1234, 1279` | Done | Added `disabled={fb.busy}` to `<input type="file">` to prevent overlapping parses. |
+| Downloadable sample CSV template links | — | Done (docs synced) | Removed misleading template-download claim from `README.md` / `CHANGELOG.md` (standalone template buttons remain optional P2). |
+| Compact card `Change / Expand` & `CSV` | `1151, 1169` | OK | Expands slot or exports normalized CSV (deduplicate shared CSV download helper in P2). |
 | Expanded card `Collapse` (`unfold_less`) & `Export CSV` | `1208, 1388` | OK | Collapses completed slot or exports normalized CSV. |
 | Issue banner `Use Sample Source`, `Preview Text`, `Dismiss` | `1333, 1341, 1357` | OK | Helpful non-blocking recovery controls. |
 | Mobile `Collapse All` / `Expand All` & group accordions | `1450, 1533` | OK | Toggles mobile schema mapping groups cleanly. |
-| `Normalize with Gemini` / `Re-run Heuristic Map` | `1464` | Needs Fix | Lacks `try/finally` around `await suggestColumnMappings(...)` to guarantee `aiBusy` resets on unexpected rejection. |
+| `Normalize with Gemini` / `Re-run Heuristic Map` | `1464` | Done | Wrapped `suggestColumnMappings(...)` in `try/finally` with error notification. |
 | `Continue to Match Rules` | `1753` | OK | Sets step 3 active and smooth-scrolls to rules section. |
-| Autofill sparkle buttons (`Batch ID`, `Batch Title`, `Audit Notes`) | `1830, 1891, 1962` | Needs Fix | Uses `aria-disabled` instead of `disabled` when neither BYOK nor Demo Mode is active (toast-only block); add `try/finally` around `setAutofillBusy(null)`. |
+| Autofill sparkle buttons (`Batch ID`, `Batch Title`, `Audit Notes`) | `1830, 1891, 1962` | Done | Properly uses `disabled` when neither BYOK nor Demo Mode is active and wraps `generateWizardAutofill(...)` in `try/finally`. |
 | Autofill `Undo` buttons | `1809, 1870, 1940` | OK | Restores previous field value cleanly. |
-| `Fee Variance Threshold` numeric input | `2100` | Needs Fix | Missing `max="25"` cap (unlike `WorkspaceSettingsView` and `RerunToleranceModal`). |
-| `Run 3-Way Audit` | `2133` | Needs Fix | `setTimeout(..., 180)` timer is not cleared on unmount, and `runThreeWayReconciliation()` has no `try/catch` to reset `running` if an unexpected error occurs. |
+| `Fee Variance Threshold` numeric input | `2100` | Done | Added `max="25"` and `Math.min(25, ...)` clamp matching Settings and Rerun modal. |
+| `Run 3-Way Audit` | `2133` | Done | Tracks `setTimeout` via `useRef` (cleared on unmount) and wraps `runThreeWayReconciliation()` in `try/catch/finally`. |
 | Preview modal `Use Sample Source` / `Close` | `2169, 2179` | OK | Applies sample source or closes modal. |
-| Default `Batch ID` | `220` | Needs Fix | Generates `Q4-2026-W53` (invalid ISO week 53). Compute current ISO week dynamically. |
-| Unused state `schemaNormalized` | `229` | Needs Fix | Set in multiple places, never read (`TS6133`). Display a subtle status pill or remove it. |
+| Default `Batch ID` | `220` | Done | Computes current ISO week dynamically (`Q{q}-{year}-W{ww}` with `-R{n}` suffix when existing batches exist). |
+| Unused state `schemaNormalized` | `229` | Done | Removed unused state variable (`TS6133`). |
 
 ### 2.4 Reconciliation Results Dashboard (`src/views/ReconciliationDashboardView.tsx`)
 | Control | Line(s) | Status | Finding / Fix Needed |
 | :--- | :--- | :--- | :--- |
 | `All Batches` back link | `232` | OK | Returns to Dashboard. |
 | `Previous Audits (N)` | `256` | OK | Opens `PreviousAuditsDrawer`. |
-| `Export CSV` | `265` | Needs Fix | Always enabled even if `activeBatch.exceptions.length === 0`. Disable or clarify empty report export. |
+| `Export CSV` | `265` | Done | Disabled when `activeBatch.exceptions.length === 0`. |
 | `PDF Report` | `274` | OK | Logs export and triggers `window.print()`. |
 | `Adjust & Re-run` | `283` | OK | Opens `RerunToleranceModal`. |
 | `New Audit` | `292` | OK | Navigates to wizard. |
 | Category `SegmentedTabs` (`All`, `Unmatched`, `Fee Anomalies`, `Pending Bank Batch`) | `576` | OK | Filters table accurately. |
-| Row action link (`Investigate` / `Review` / `View Batch` / `Resolved`) | `674` | Needs Fix | Displays `"Resolved"` even when `exc.status === 'flagged'` (escalated items are **not** resolved). Show `"Flagged"` for flagged rows. |
-| `Generate AI Summary` | `831` | Needs Fix | Wrap `await generateBatchInsightNarrative(...)` in `try/finally` so `refreshingAi` always resets. |
+| Row action link (`Investigate` / `Review` / `View Batch` / `Flagged` / `Resolved`) | `674` | Done | Displays `"Flagged"` when `exc.status === 'flagged'` instead of `"Resolved"`. |
+| `Generate AI Summary` | `831` | Done | Wrapped `generateBatchInsightNarrative(...)` in `try/finally` with error notification. |
 | `Open Resolution Queue (N)` | `843` | OK | Opens Exceptions Queue scoped to active batch. |
 
 ### 2.5 Exceptions & Resolution Queue (`src/views/ExceptionsQueueView.tsx`)
@@ -103,26 +103,26 @@ Every interactive button, link, tab, toggle, and modal action across the entire 
 | :--- | :--- | :--- | :--- |
 | `Previous Audits (N)` | `363` | OK | Opens batch picker drawer. |
 | `Batch Filter` dropdown & `All Audits` breadcrumb | `372, 404` | OK | Scopes queue and resets selection cleanly. |
-| `Export Exceptions CSV` | `385` | Needs Fix | Enabled even when `filteredList.length === 0` (downloads header-only CSV). |
+| `Export Exceptions CSV` | `385` | Done | Disabled when `filteredList.length === 0`. |
 | Queue category `SegmentedTabs` (8 tabs incl. `Pending Bank`, `Flagged`, `Resolved`) | `464` | OK | Correctly separates `Flagged` from `Resolved`. |
-| `Hide $0 entries` checkbox | `472` | Needs Fix | Hardcodes `$` even when workspace currency is `ETB` or `EUR`. Use `formatCurrencySymbol(currency)`. |
-| Queue table rows (`<tr>`) | `530` | Needs Fix | Mouse-only `onClick`; add keyboard focus/activation (`tabIndex`, `onKeyDown` Enter/Space). |
+| `Hide <sym>0 entries` checkbox | `472` | Done | Uses `formatCurrencySymbol(inspectorCurrency)` instead of hardcoded `$`. |
+| Queue table rows (`<tr>`) | `530` | Done | Added `tabIndex={0}` and `onKeyDown` (`Enter`/`Space`) selection handler. |
 | Mobile `Prev` / `Next` & desktop `Next Exception` | `611, 623, 812` | OK | Cycles through filtered exceptions cleanly. |
-| AI Note `Refresh` | `767` | Needs Fix | Lacks `try/finally` around `explainExceptionWithGemini(...)`. |
-| `Resolution & Reason Notes` textarea | `782` | Needs Fix | Writes directly to `localStorage` on every keystroke; debounce persistence to avoid thrashing on large batches. |
+| AI Note `Refresh` | `767` | Done | Wrapped `explainExceptionWithGemini(...)` in `try/finally` with error notification. |
+| `Resolution & Reason Notes` textarea | `782` | Done | Debounced persistence (300ms timer via `useRef`) with flush on selection switch, action, and unmount. |
 | `Auto-advance` checkbox | `801` | OK | Advances cleanly after action. |
-| `Flag for Finance` | `828` | Needs Fix | Remains clickable even when item is already `flagged` (re-logs duplicate events). Disable when already in that state. |
-| `Write Off Fee` | `836` | Needs Fix | Remains clickable even when already `fee_written_off`. Disable when already in that state. |
-| `Mark Matched` | `844` | Needs Fix | Displays `"Marked Matched"` when already matched, **yet stays clickable** and re-logs duplicate `EXCEPTION_MARKED_MATCHED` events. Disable when already `matched`. |
+| `Flag for Finance` | `828` | Done | Disabled when already `flagged` with `"Flagged for Finance"` label. |
+| `Write Off Fee` | `836` | Done | Disabled when already `fee_written_off` with `"Fee Written Off"` label. |
+| `Mark Matched` | `844` | Done | Disabled when already `matched` with `"Marked Matched"` label. |
 
 ### 2.6 Audit Logs & Activity Trail (`src/views/AuditLogsView.tsx`)
 | Control | Line(s) | Status | Finding / Fix Needed |
 | :--- | :--- | :--- | :--- |
-| `Export Logs CSV` | `92` | Needs Fix | Enabled even when `filteredLogs.length === 0`. |
+| `Export Logs CSV` | `92` | Done | Disabled when `filteredLogs.length === 0`. |
 | Severity `SegmentedTabs` | `110` | OK | Filters `all`, `info`, `warning`, `security`. |
 | Empty-state `Reset filters` | `146` | OK | Clears severity and search filters. |
 | Mobile log cards (`<button>`) | `163` | OK | Keyboard-accessible and opens detail bottom sheet. |
-| Desktop log table rows (`<tr>`) | `231` | Needs Fix | Mouse-only `onClick`; add keyboard focus & Enter/Space handler. |
+| Desktop log table rows (`<tr>`) | `231` | Done | Added `tabIndex={0}` and `onKeyDown` (`Enter`/`Space`) handler. |
 | Detail modal `Copy` & `Close` | `279, 288` | OK | Copies formatted entry with clipboard error fallback. |
 
 ### 2.7 Workspace Settings (`src/views/WorkspaceSettingsView.tsx`)
@@ -132,19 +132,19 @@ Every interactive button, link, tab, toggle, and modal action across the entire 
 | Inline `Clear` button (inside key input) | `399` | Needs Fix | Triggers full saved-key confirmation modal even when the user only typed an unsaved draft. Clarify or offer instant draft discard. |
 | Inline `Paste` button | `408` | OK | Reads clipboard with permission handling & graceful fallback. |
 | Inline `Show` / `Hide` button | `433` | OK | Toggles password masking cleanly. |
-| `Test Connection` | `442` | Needs Fix | Wrap in `try/finally`; consider disabling or showing clear inline cue when key input is empty and Demo Mode is off. |
+| `Test Connection` | `442` | Done | Wrapped `testGeminiConnection(...)` in `try/finally` with network error feedback. |
 | `Browser Storage Mode` radios (`localStorage` / `sessionStorage`) | `485` | OK | Defaults to `localStorage`; moves active draft immediately on toggle. |
-| Footer `Clear Key` | `523` | Needs Fix | **Always enabled** even when no key is saved and the input is empty. Disable when `!apiKey && !keyInput.trim()`. |
+| Footer `Clear Key` | `523` | Done | Disabled when `!apiKey && !keyInput.trim()`. |
 | Footer `Save to Browser` | `537` | OK | Green `success` button; saves key + mode and clears draft from both storages. |
 | `Reset Sample Dataset` | `651` | OK | Confirmation modal restores default Q4 2026 sample batches. |
-| **Delete All Local Data (Clean Empty State)** | — | Missing | No UI button lets users wipe all audits/logs back to the clean empty launch state without using DevTools. |
-| `About & Contact` button & modal links | `676, 724–752` | **P0 Privacy** | **Contains personal phone number `0913833334` (`tel:` link).** Remove before open-sourcing publicly. |
+| `Delete All Local Data` | `662` | Done | Added with `ConfirmDialog`; calls `resetWorkspaceData()`, clears batches/logs/selection, and disables Demo Mode to return to empty-first state. |
+| `About & Contact` button & modal links | `676, 724–752` | Done | Removed `0913833334` `tel:` link; replaced with GitHub Issues & GitHub Discussions links. |
 
 ### 2.8 Shared Drawers & Modals (`PreviousAuditsDrawer.tsx`, `RerunToleranceModal.tsx`)
 | Control | File & Line | Status | Finding / Fix Needed |
 | :--- | :--- | :--- | :--- |
 | `New Audit` / `Done` / batch list items | `PreviousAuditsDrawer.tsx:47,61,81` | OK | Selects batch, closes drawer, or routes to wizard. |
-| `Cancel` / `Execute Re-run` | `RerunToleranceModal.tsx:76,79` | Needs Fix | Should validate/prevent duplicate or empty `Batch ID` inline (currently silently falls back to `batch.id` if emptied). |
+| `Cancel` / `Execute Re-run` | `RerunToleranceModal.tsx` | Done | Validates non-empty and unique `Batch ID` inline and disables `Execute Re-run` when invalid. |
 
 ---
 
@@ -342,26 +342,26 @@ All 34 unit tests pass across 15 suites, but coverage is incomplete and **zero U
 ## 8. Phased Execution Checklist
 
 ### Phase 0 — Open-Source Safety & Cleanup (Do First)
-- [ ] Remove `0913833334` from `README.md`, `SECURITY.md`, `CONTRIBUTING.md`, and `WorkspaceSettingsView.tsx`.
-- [ ] Delete `public/assets/aistudio/` (2.2 MB raw phone screenshots).
-- [ ] Verify git history has no leaked secrets or personal images.
-- [ ] Remove unused deps (`express`, `@types/express`, `dotenv`, `autoprefixer`).
-- [ ] Replace `xlsx@0.18.5` with a maintained package free of high-severity advisories.
-- [ ] Standardize on one lockfile (`package-lock.json` or `bun.lock`) and sync `.github/workflows/ci.yml`.
+- [x] Remove `0913833334` from `README.md`, `SECURITY.md`, `CONTRIBUTING.md`, and `WorkspaceSettingsView.tsx`.
+- [x] Delete `public/assets/aistudio/` (2.2 MB raw phone screenshots).
+- [ ] Verify git history has no leaked secrets or personal images *(manual pre-publish step before flipping repo Public)*.
+- [x] Remove unused deps (`express`, `@types/express`, `dotenv`, `autoprefixer`).
+- [x] Replace `xlsx@0.18.5` with a maintained package free of high-severity advisories (`exceljs@4.4.0` with row/col guardrails).
+- [x] Standardize on one lockfile (`bun.lock`) and sync `.github/workflows/ci.yml`.
 
 ### Phase 1 — Button & UX Fixes + LinkedIn Readiness
-- [ ] Fix every **Needs Fix** / **Missing** item from Section 2 (duplicate header button, `Reset filters` sort reset, `Clear Key` disabled guard, `Mark Matched`/`Write Off`/`Flag` disabled guards, `Fee Variance` `max="25"`, dynamic currency symbol in `Hide $0 entries`, `"Flagged"` label on Results table, `"Clear Sources"` label in wizard, `try/finally` on all async buttons, debounced exception note saving, keyboard table rows, dynamic ISO week batch ID, template downloads, remove unused `schemaNormalized`, `Delete All Local Data` button).
-- [ ] Fix `Modal.tsx` `aria-labelledby`, focus trap, and focus restoration; fix `SegmentedTabs.tsx` hardcoded `grid-cols-4`.
-- [ ] Add `public/og-preview.png` (`1200×630`) and wire `og:image`, `og:url`, and `twitter:image` in `index.html`.
-- [ ] Update `README.md`, `CONTRIBUTING.md`, and `CHANGELOG.md` to match the real codebase; add screenshots, 30s demo GIF, `CODE_OF_CONDUCT.md`, `.github/ISSUE_TEMPLATE/`, `.github/PULL_REQUEST_TEMPLATE.md`, and `.github/dependabot.yml`.
+- [x] Fix **Needs Fix** / **Missing** items from Section 2 (duplicate header button, `Reset filters` sort reset, `Clear Key` disabled guard, `Mark Matched`/`Write Off`/`Flag` disabled guards, `Fee Variance` `max="25"`, dynamic currency symbol in `Hide <sym>0 entries`, `"Flagged"` label on Results table, `"Clear Sources"` label in wizard, `try/finally` on all async buttons, debounced exception note saving, keyboard table rows, dynamic ISO week batch ID, removed unused `schemaNormalized`, `Delete All Local Data` button, `RerunToleranceModal` Batch ID validation, `ErrorBoundary` copy).
+- [x] Fix `Modal.tsx` `aria-labelledby`, focus trap, and focus restoration. *(Note: `SegmentedTabs.tsx` grid-cols audit deferred to P2.)*
+- [x] Add `public/og-preview.png` (`1200×630`) and wire `og:image`, `og:url`, and `twitter:image` in `index.html`.
+- [x] Update `README.md`, `CONTRIBUTING.md`, and `CHANGELOG.md` to match the real codebase. *(Screenshots/30s demo GIF, `CODE_OF_CONDUCT.md`, `.github/ISSUE_TEMPLATE/`, `.github/PULL_REQUEST_TEMPLATE.md`, and `.github/dependabot.yml` remain **Pending (P2)**.)*
 
-### Phase 2 — Max-Strict TypeScript & Linting
+### Phase 2 — Max-Strict TypeScript & Linting *(Pending P2)*
 - [ ] Enable all strict flags from Section 5 in `tsconfig.json`.
 - [ ] Fix all **232** diagnostics (starting with `ErrorBoundary.tsx`, views, `geminiClient.ts`, `batchHistory.ts`, `fileParsers.ts`, `reconciliation.ts`, and `tests/`).
 - [ ] Add ESLint (`strict-type-checked`, `react-hooks`, `jsx-a11y`) or Biome, enforce in CI.
-- [ ] Fix `vite.config.ts` `__dirname` warning and lazy-load heavy parser libraries.
+- [ ] Fix `vite.config.ts` `__dirname` warning and lazy-load remaining heavy parser libraries (`pdfjs-dist`, `mammoth`).
 
-### Phase 3 — 100% Test Coverage & E2E
+### Phase 3 — 100% Test Coverage & E2E *(Pending P2)*
 - [ ] Configure Vitest + `@vitest/coverage-v8` and reach **100%** line/branch/function/statement coverage across `src/lib/*`.
 - [ ] Add React Testing Library tests for every UI primitive, modal, drawer, and view (covering every button state).
 - [ ] Add Playwright E2E tests covering desktop + mobile (`390×844`) critical flows.

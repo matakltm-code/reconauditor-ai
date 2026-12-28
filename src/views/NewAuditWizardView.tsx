@@ -1,4 +1,4 @@
-import { useState, type ChangeEvent, type DragEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
 import {
   CANONICAL_FIELD_LABELS,
   type AuditBatch,
@@ -213,12 +213,27 @@ export function NewAuditWizardView({
     dateWindowDays: settings.defaultDateWindowDays,
     feeVariancePct: settings.defaultFeeVariancePct,
   });
-  const [batchTitle, setBatchTitle] = useState(
-    'Multi-Channel Q4 Settlement Audit'
-  );
-  const [batchId, setBatchId] = useState(
-    `Q4-2026-W${53 + existingBatchCount}`
-  );
+  const defaultBatchTitle = 'Multi-Channel Q4 Settlement Audit';
+  const [defaultBatchId] = useState(() => {
+    const now = new Date();
+    const utc = new Date(
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())
+    );
+    const dayNum = utc.getUTCDay() || 7;
+    utc.setUTCDate(utc.getUTCDate() + 4 - dayNum);
+    const yearStart = new Date(Date.UTC(utc.getUTCFullYear(), 0, 1));
+    const isoWeek = Math.ceil(
+      ((utc.getTime() - yearStart.getTime()) / 86_400_000 + 1) / 7
+    );
+    const quarter = Math.floor(now.getUTCMonth() / 3) + 1;
+    const base = `Q${quarter}-${utc.getUTCFullYear()}-W${String(isoWeek).padStart(
+      2,
+      '0'
+    )}`;
+    return existingBatchCount > 0 ? `${base}-R${existingBatchCount + 1}` : base;
+  });
+  const [batchTitle, setBatchTitle] = useState(defaultBatchTitle);
+  const [batchId, setBatchId] = useState(defaultBatchId);
   const [auditNotes, setAuditNotes] = useState('');
   const [autofillBusy, setAutofillBusy] = useState<WizardAutofillField | null>(null);
   const [autofillUndo, setAutofillUndo] = useState<
@@ -226,8 +241,16 @@ export function NewAuditWizardView({
   >({});
   const [activeStep, setActiveStep] = useState<1 | 2 | 3>(1);
   const [aiBusy, setAiBusy] = useState(false);
-  const [schemaNormalized, setSchemaNormalized] = useState(false);
   const [mappingNotice, setMappingNotice] = useState<string>('');
+  const runTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (runTimerRef.current !== null) {
+        window.clearTimeout(runTimerRef.current);
+      }
+    };
+  }, []);
   const [dragTarget, setDragTarget] = useState<ReconciliationSource | null>(null);
   const [running, setRunning] = useState(false);
   const [expandedGroups, setExpandedGroups] = useState<
@@ -314,7 +337,11 @@ export function NewAuditWizardView({
   };
 
   const hasCustomData =
-    loadedList.some((d) => !d.isSample) || mappings.some((m) => m.overridden);
+    loadedList.some((d) => !d.isSample) ||
+    mappings.some((m) => m.overridden) ||
+    batchId.trim() !== defaultBatchId ||
+    batchTitle.trim() !== defaultBatchTitle ||
+    auditNotes.trim().length > 0;
 
   const performLoadSample = () => {
     const samples = createSampleDatasets();
@@ -330,7 +357,6 @@ export function NewAuditWizardView({
     setMappingNotice(
       'Loaded Q4 sample dataset (Ledger, Stripe/Chapa/Telebirr/CBEBirr, and Chase).'
     );
-    setSchemaNormalized(false);
     setCollapsedSources({ ledger: true, processor: true, bank: true });
     setActiveStep(2);
     onLogEvent(
@@ -356,7 +382,6 @@ export function NewAuditWizardView({
     setDatasets(next);
     setSlotFeedback((prev) => ({ ...prev, [source]: EMPTY_SLOT_FEEDBACK }));
     rebuildMappings(next);
-    setSchemaNormalized(false);
     if (nowAllLoaded) {
       setCollapsedSources({ ledger: true, processor: true, bank: true });
       setActiveStep(2);
@@ -385,7 +410,6 @@ export function NewAuditWizardView({
       bank: EMPTY_SLOT_FEEDBACK,
     });
     setMappings([]);
-    setSchemaNormalized(false);
     setCollapsedSources({ ledger: false, processor: false, bank: false });
     setMappingNotice(
       'All source files cleared. Upload 3 source files or click Load Sample Dataset.'
@@ -451,7 +475,6 @@ export function NewAuditWizardView({
         },
       }));
       rebuildMappings(next);
-      setSchemaNormalized(false);
       if (nowAllLoaded) {
         setCollapsedSources((prev) => ({
           ledger: prev.ledger || !((next.ledger?.meta?.sheetNames?.length ?? 0) > 1),
@@ -554,7 +577,6 @@ export function NewAuditWizardView({
         },
       }));
       rebuildMappings(next);
-      setSchemaNormalized(false);
       setMappingNotice(
         `Switched ${current.fileName} to sheet "${sheetName}" (${result.dataset.rows.length.toLocaleString()} rows).`
       );
@@ -617,21 +639,28 @@ export function NewAuditWizardView({
     }
     setAiBusy(true);
     setActiveStep(2);
-    const result = await suggestColumnMappings(
-      loadedList,
-      apiKey,
-      settings.demoMode
-    );
-    setMappings(result.mappings);
-    setMappingNotice(result.notice);
-    setSchemaNormalized(true);
-    setAiBusy(false);
-    onLogEvent(
-      result.usedAi ? 'AI_SCHEMA_MAPPED' : 'HEURISTIC_SCHEMA_MAPPED',
-      result.notice,
-      result.usedAi ? 'security' : 'info'
-    );
-    onNotify(result.usedAi ? 'success' : 'info', result.notice);
+    try {
+      const result = await suggestColumnMappings(
+        loadedList,
+        apiKey,
+        settings.demoMode
+      );
+      setMappings(result.mappings);
+      setMappingNotice(result.notice);
+      onLogEvent(
+        result.usedAi ? 'AI_SCHEMA_MAPPED' : 'HEURISTIC_SCHEMA_MAPPED',
+        result.notice,
+        result.usedAi ? 'security' : 'info'
+      );
+      onNotify(result.usedAi ? 'success' : 'info', result.notice);
+    } catch {
+      onNotify(
+        'danger',
+        'Failed to normalize column mappings. Please try again.'
+      );
+    } finally {
+      setAiBusy(false);
+    }
   };
 
   const handleOverrideMapping = (
@@ -732,35 +761,40 @@ export function NewAuditWizardView({
         : auditNotes;
 
     setAutofillBusy(field);
-    const meta = getSanitizedWizardContext();
-    const res = await generateWizardAutofill({
-      field,
-      ...meta,
-      rules,
-      existingBatchCount,
-      apiKey,
-      demoMode: settings.demoMode,
-    });
-    setAutofillBusy(null);
+    try {
+      const meta = getSanitizedWizardContext();
+      const res = await generateWizardAutofill({
+        field,
+        ...meta,
+        rules,
+        existingBatchCount,
+        apiKey,
+        demoMode: settings.demoMode,
+      });
 
-    if (!res.ok || !res.value) {
-      onNotify(res.requiresByok ? 'warning' : 'danger', res.notice);
-      return;
+      if (!res.ok || !res.value) {
+        onNotify(res.requiresByok ? 'warning' : 'danger', res.notice);
+        return;
+      }
+
+      setAutofillUndo((prev) => ({ ...prev, [field]: previousValue }));
+      if (field === 'batchId') setBatchId(res.value);
+      else if (field === 'batchTitle') setBatchTitle(res.value);
+      else setAuditNotes(res.value);
+
+      const keyTag =
+        res.mode === 'gemini' ? ` · key=${maskApiKey(apiKey)}` : '';
+      onLogEvent(
+        'AI_AUTOFILL_USED',
+        `Autofilled ${field} (mode=${res.mode}${keyTag}).`,
+        res.mode === 'gemini' ? 'security' : 'info'
+      );
+      onNotify(res.mode === 'gemini' ? 'success' : 'info', res.notice);
+    } catch {
+      onNotify('danger', 'Failed to generate autofill suggestion. Please try again.');
+    } finally {
+      setAutofillBusy(null);
     }
-
-    setAutofillUndo((prev) => ({ ...prev, [field]: previousValue }));
-    if (field === 'batchId') setBatchId(res.value);
-    else if (field === 'batchTitle') setBatchTitle(res.value);
-    else setAuditNotes(res.value);
-
-    const keyTag =
-      res.mode === 'gemini' ? ` · key=${maskApiKey(apiKey)}` : '';
-    onLogEvent(
-      'AI_AUTOFILL_USED',
-      `Autofilled ${field} (mode=${res.mode}${keyTag}).`,
-      res.mode === 'gemini' ? 'security' : 'info'
-    );
-    onNotify(res.mode === 'gemini' ? 'success' : 'info', res.notice);
   };
 
   const handleUndoAutofill = (field: WizardAutofillField) => {
@@ -788,36 +822,49 @@ export function NewAuditWizardView({
     }
     setRunning(true);
     setActiveStep(3);
-    window.setTimeout(() => {
-      const created = runThreeWayReconciliation({
-        batchId: batchId.trim() || `Q4-2026-R${existingBatchCount + 1}`,
-        title: batchTitle.trim() || 'Custom 3-Way Audit Run',
-        ledger: datasets.ledger!,
-        processor: datasets.processor!,
-        bank: datasets.bank!,
-        mappings,
-        rules,
-        defaultCurrency: settings.currency,
-      });
-      const trimmedNotes = auditNotes.trim();
-      const finalBatch: AuditBatch = trimmedNotes
-        ? { ...created, auditNotes: trimmedNotes }
-        : created;
-      setRunning(false);
-      if (isZeroValueUncomputedBatch(finalBatch) || finalBatch.ledgerRows === 0) {
+    if (runTimerRef.current !== null) {
+      window.clearTimeout(runTimerRef.current);
+    }
+    runTimerRef.current = window.setTimeout(() => {
+      runTimerRef.current = null;
+      try {
+        const created = runThreeWayReconciliation({
+          batchId: batchId.trim() || defaultBatchId,
+          title: batchTitle.trim() || 'Custom 3-Way Audit Run',
+          ledger: datasets.ledger!,
+          processor: datasets.processor!,
+          bank: datasets.bank!,
+          mappings,
+          rules,
+          defaultCurrency: settings.currency,
+        });
+        const trimmedNotes = auditNotes.trim();
+        const finalBatch: AuditBatch = trimmedNotes
+          ? { ...created, auditNotes: trimmedNotes }
+          : created;
+        if (isZeroValueUncomputedBatch(finalBatch) || finalBatch.ledgerRows === 0) {
+          onNotify(
+            'warning',
+            'No valid monetary transactions found. Check your column mappings and try again.'
+          );
+          onLogEvent(
+            'AUDIT_RUN_EMPTY_GUARD',
+            `Prevented saving uncomputed $0 batch ${finalBatch.id}; verify transaction ID and amount column mappings.`,
+            'warning'
+          );
+          setActiveStep(2);
+          return;
+        }
+        onBatchCreated(finalBatch);
+      } catch (err) {
+        console.error('Reconciliation run failed:', err);
         onNotify(
-          'warning',
-          'No valid monetary transactions found. Check your column mappings and try again.'
+          'danger',
+          'Reconciliation encountered an error. Verify your column mappings and try again.'
         );
-        onLogEvent(
-          'AUDIT_RUN_EMPTY_GUARD',
-          `Prevented saving uncomputed $0 batch ${finalBatch.id}; verify transaction ID and amount column mappings.`,
-          'warning'
-        );
-        setActiveStep(2);
-        return;
+      } finally {
+        setRunning(false);
       }
-      onBatchCreated(finalBatch);
     }, 180);
   };
 
@@ -876,7 +923,7 @@ export function NewAuditWizardView({
                 onClick={() => setConfirmClearOpen(true)}
                 className="flex-1 sm:flex-none"
               >
-                Reset / Clear Sample
+                Clear Sources
               </Button>
             )}
             <Button
@@ -1279,6 +1326,7 @@ export function NewAuditWizardView({
                 <input
                   type="file"
                   accept={ACCEPTED_FILE_INPUT_TYPES}
+                  disabled={fb.busy}
                   onChange={(e) => handleFileChange(cfg.source, e)}
                   className="sr-only"
                 />
@@ -1829,8 +1877,11 @@ export function NewAuditWizardView({
                 />
                 <button
                   type="button"
-                  disabled={!step3Unlocked || autofillBusy === 'batchId'}
-                  aria-disabled={!step3Unlocked || (!byokReady && !settings.demoMode)}
+                  disabled={
+                    !step3Unlocked ||
+                    autofillBusy === 'batchId' ||
+                    (!byokReady && !settings.demoMode)
+                  }
                   onClick={() => void handleWizardAutofill('batchId')}
                   title={
                     byokReady
@@ -1890,8 +1941,11 @@ export function NewAuditWizardView({
                 />
                 <button
                   type="button"
-                  disabled={!step3Unlocked || autofillBusy === 'batchTitle'}
-                  aria-disabled={!step3Unlocked || (!byokReady && !settings.demoMode)}
+                  disabled={
+                    !step3Unlocked ||
+                    autofillBusy === 'batchTitle' ||
+                    (!byokReady && !settings.demoMode)
+                  }
                   onClick={() => void handleWizardAutofill('batchTitle')}
                   title={
                     byokReady
@@ -1961,8 +2015,11 @@ export function NewAuditWizardView({
             />
             <button
               type="button"
-              disabled={!step3Unlocked || autofillBusy === 'auditNotes'}
-              aria-disabled={!step3Unlocked || (!byokReady && !settings.demoMode)}
+              disabled={
+                !step3Unlocked ||
+                autofillBusy === 'auditNotes' ||
+                (!byokReady && !settings.demoMode)
+              }
               onClick={() => void handleWizardAutofill('auditNotes')}
               title={
                 byokReady
@@ -2101,14 +2158,15 @@ export function NewAuditWizardView({
                 type="number"
                 step="0.05"
                 min="0"
+                max="25"
                 disabled={!step3Unlocked}
                 value={rules.feeVariancePct}
                 onChange={(e) =>
                   setRules((r) => ({
                     ...r,
-                    feeVariancePct: Math.max(
-                      0,
-                      Number.parseFloat(e.target.value) || 0
+                    feeVariancePct: Math.min(
+                      25,
+                      Math.max(0, Number.parseFloat(e.target.value) || 0)
                     ),
                   }))
                 }
