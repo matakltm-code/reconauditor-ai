@@ -15,7 +15,7 @@
 | **Dependency Health** | **Done** — removed `express`, `@types/express`, `dotenv`, `autoprefixer`, migrated `xlsx@0.18.5` → `exceljs@4.4.0` with row/col guardrails | Remove unused deps; replace/upgrade `xlsx` | **P0 — Done** |
 | **Documentation Accuracy** | **Done** — `README.md`, `SECURITY.md`, `CONTRIBUTING.md`, `CHANGELOG.md` synced (`localStorage` default, empty-first launch, multi-format parsing, `npm run check`) | Sync `README.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, add screenshots/GIF & `og:image` | **P0 — Done** *(screenshots/GIF Pending P2)* |
 | **LinkedIn Social Preview** | **Done** — added `public/og-preview.png` (`1200×630`) and wired `og:image`, `og:url`, `twitter:image` in `index.html` | Add branded `1200×630` preview image so LinkedIn renders a crisp card | **P1 — Done** |
-| **TypeScript Strictness** | **Done** — all 14 maximum strictness flags enabled in `tsconfig.json`; **0 errors** (down from 232+) | Enable full strict compiler flags + ESLint/Biome & pass with 0 errors | **Done** *(Biome 2.6.12 installed; 10 pre-existing lint errors Pending P2)* |
+| **TypeScript Strictness** | **Done** — all 14 maximum strictness flags enabled in `tsconfig.json`; **0 errors** (down from 232+) | Enable full strict compiler flags + ESLint/Biome & pass with 0 errors | **Done** *(Biome 2.6.12 installed; 11 pre-existing lint errors Pending P2)* |
 | **Test Coverage** | **38/38 `node:test` + 15/15 Vitest unit/component tests pass** (`storage.ts` 98.98%, `formatters.ts` 100%, `TextPreviewModal` 100%, `WizardStepper` 100%; scoped baseline 94.84% lines / 83.05% branches / 83.33% funcs). `playwright.config.ts` & `tests/e2e/smoke.spec.ts` added | **100% lines / branches / functions** on all `src/lib/*`, remaining views + Playwright Chromium E2E run | **Partially Done (P2)** |
 | **Accessibility (a11y)** | **Partially Done** — `Modal` focus trap, focus restoration & `useId()` `aria-labelledby` done; keyboard table row activation done | Full keyboard support, focus management, WCAG AA contrast verification, Biome a11y errors | **P1 Done / Full audit Pending (P2)** |
 | **Performance & Maintainability** | **Done** — `vite.config.ts` uses `import.meta.dirname`; `exceljs`, `mammoth`, and `pdfjs-dist` dynamically imported; **full `NewAuditWizardView.tsx` decomposition** done (6 focused modules under `src/components/wizard/`); **all 6 route views lazy-loaded** via `React.lazy()` (`index-*.js` dropped **777.32 kB → 319.22 kB** / `95.27 kB` gzip under `NODE_ENV=production`) | Monitor lazy parser chunks (`exceljs.min`, `pdf.worker.min`) | **Done** |
@@ -353,7 +353,7 @@ All 34 unit tests pass across 15 suites, but coverage is incomplete and **zero U
 - [x] Upgrade DOCX multi-table merging (`extractRowsFromHtmlTables`) and PDF per-page header/footer deduplication (`mergePdfPageLines`) in `src/lib/fileParsers.ts`.
 - [x] Extract `wizardHelpers.tsx`, `WizardStepper.tsx`, and `SourceDropzoneCard.tsx` from `src/views/NewAuditWizardView.tsx`.
 - [x] Fix `vite.config.ts` `__dirname` → `import.meta.dirname` warning.
-- [x] Install `@biomejs/biome@2.6.12`, migrate `biome.json` schema + enable `css.parser.tailwindDirectives`, and add `npm run lint:biome`. *(Resolving the 10 pre-existing Biome lint errors across `TopNav`, `Modal`, `fileParsers`, `reconciliation`, and `ExceptionsQueueView` remains **Pending (P2)**.)*
+- [x] Install `@biomejs/biome@2.6.12`, migrate `biome.json` schema + enable `css.parser.tailwindDirectives`, and add `npm run lint:biome`. *(Resolving the 11 pre-existing Biome lint errors across `TopNav`, `Modal`, `fileParsers`, `reconciliation`, and `ExceptionsQueueView` remains **Pending (P2)**.)*
 - [x] Complete `NewAuditWizardView.tsx` decomposition (`SchemaMappingTable.tsx`, `MatchRulesForm.tsx`, `TextPreviewModal.tsx` wired with identical props, export & step-gating).
 - [x] Route-level code-splitting (`React.lazy` + `Suspense`) across all 6 views in `src/App.tsx`; entry chunk dropped from **777.32 kB → 319.22 kB** (`95.27 kB` gzip) under `NODE_ENV=production`. *(Remaining >500 kB outputs are dynamically loaded on upload: `exceljs.min` `925.81 kB`, `pdf.worker.min` `1,271.91 kB`.)*
 - [x] Document `exceljs@4.4.0` transitive advisories (`unzipper@0.10.14` high, `uuid@8.3.2` moderate) and browser-only `ArrayBuffer` mitigations in `SECURITY.md`.
@@ -366,13 +366,15 @@ All 34 unit tests pass across 15 suites, but coverage is incomplete and **zero U
 - [ ] Run Playwright E2E smoke suite (`npx playwright install chromium && npm run test:e2e`) — **Pending (P2)**: Chromium browser binaries are not cached in this container environment (`~/.cache/ms-playwright` empty).
 - [ ] Expand Vitest coverage from scoped modules (`94.84%` lines) to **100%** across all `src/lib/*` and remaining views (`geminiClient.ts`, `reconciliation.ts`, `batchHistory.ts`, `fileParsers.ts`, `sampleData.ts`, and route views) — **Pending (P2)**.
 - [ ] Resolve upstream `exceljs@4.4.0` transitive advisories once upstream ships patched `unzipper` / `uuid` — **Pending (P2)**.
-- [ ] Capture synthetic Demo Mode screenshots & 30s GIF into `docs/images/`, run final git-history secret scan, and add live CI/Coverage/Strict badges to `README.md` once repo is public — **Pending (P2)**.
+- [x] Add real CI status, MIT License, TypeScript Strict (`14` flags), and test runner badges to `README.md` (with verified v8 coverage baseline noted inline; no external coverage badge service wired yet).
+- [x] Reconcile `README.md` against actual codebase (`src/components/wizard/`, `React.lazy()` routes, Biome `2.6.12`, Vitest + v8 thresholds, Playwright smoke spec, `bun.lock` quickstart, and updated Scripts/Roadmap).
+- [ ] Capture synthetic Demo Mode screenshots & 30s GIF into `docs/images/` and run final git-history secret scan before flipping the repo public — **Pending (P2)**.
 
 ### Verification Gate (Run Before Publishing)
 ```bash
 npm run typecheck
 npm run lint
-npm run lint:biome       # 10 pre-existing lint errors tracked for P2
+npm run lint:biome       # 11 pre-existing lint errors tracked for P2
 npm test                 # 38/38 node:test unit tests
 npm run test:coverage    # 15/15 Vitest unit & component tests with v8 thresholds
 NODE_ENV=production npm run build
