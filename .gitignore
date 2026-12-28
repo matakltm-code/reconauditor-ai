@@ -46,8 +46,7 @@ Thumbs.db
 .aistudio/
 
 # Explicitly keep tracked documentation, fixtures & synthetic sample data
-!docs/improvements.md
-!docs/ARCHITECTURE.md
+!docs/*.md
 !tests/fixtures/
 !sample-data/
 

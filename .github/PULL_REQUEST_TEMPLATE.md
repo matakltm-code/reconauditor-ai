@@ -17,7 +17,7 @@
 - [ ] New or updated matching/parsing behavior includes unit tests using synthetic fixtures
 - [ ] Currency scoping is preserved (no mixed-currency totals under a single symbol)
 - [ ] Visual tokens and mobile bottom-nav clearance are preserved (`#1E40AF`, `#F8FAFC`, `#FFFFFF`, `#E2E8F0`, `tabular-nums`)
-- [ ] Documentation updated (`README.md`, `docs/ARCHITECTURE.md`, or `docs/improvements.md`) if behavior changed
+- [ ] Documentation updated (`README.md` or relevant `docs/*.md` wiki page, including `docs/ROADMAP.md`) if behavior changed
 
 ## Screenshots / Verification Notes
 

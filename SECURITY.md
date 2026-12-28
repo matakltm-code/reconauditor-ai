@@ -1,5 +1,7 @@
 # Security Policy
 
+> For full architecture details, upload guardrails, and the pre-publish secret-scan command, see the [Security & BYOK Wiki](docs/SECURITY.md) · [Back to README](README.md).
+
 ## Architecture & Data Handling
 
 ReconAuditor AI is designed as a **client-side-only** application:
