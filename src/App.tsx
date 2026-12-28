@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   AuditBatch,
   AuditLogEvent,
@@ -33,12 +33,56 @@ import { MobileBottomNav, TopNav } from './components/TopNav';
 import { Footer } from './components/Footer';
 import { ToastBanner, type ToastMessage, type ToastTone } from './components/Toast';
 import { Button, Card, EmptyState } from './components/ui';
-import { AuditRunsHistoryView } from './views/AuditRunsHistoryView';
-import { NewAuditWizardView } from './views/NewAuditWizardView';
-import { ReconciliationDashboardView } from './views/ReconciliationDashboardView';
-import { ExceptionsQueueView } from './views/ExceptionsQueueView';
-import { AuditLogsView } from './views/AuditLogsView';
-import { WorkspaceSettingsView } from './views/WorkspaceSettingsView';
+const AuditRunsHistoryView = lazy(() =>
+  import('./views/AuditRunsHistoryView').then((m) => ({
+    default: m.AuditRunsHistoryView,
+  }))
+);
+const NewAuditWizardView = lazy(() =>
+  import('./views/NewAuditWizardView').then((m) => ({
+    default: m.NewAuditWizardView,
+  }))
+);
+const ReconciliationDashboardView = lazy(() =>
+  import('./views/ReconciliationDashboardView').then((m) => ({
+    default: m.ReconciliationDashboardView,
+  }))
+);
+const ExceptionsQueueView = lazy(() =>
+  import('./views/ExceptionsQueueView').then((m) => ({
+    default: m.ExceptionsQueueView,
+  }))
+);
+const AuditLogsView = lazy(() =>
+  import('./views/AuditLogsView').then((m) => ({
+    default: m.AuditLogsView,
+  }))
+);
+const WorkspaceSettingsView = lazy(() =>
+  import('./views/WorkspaceSettingsView').then((m) => ({
+    default: m.WorkspaceSettingsView,
+  }))
+);
+
+function RouteLoadingFallback() {
+  return (
+    <main
+      className="flex-1 max-w-7xl w-full mx-auto px-gutter-lg sm:px-gutter-xl pt-section pb-28 lg:pb-10"
+      aria-busy="true"
+      aria-live="polite"
+    >
+      <div className="bg-light-surface border border-light-outline-variant rounded-lg p-gutter-xl flex items-center gap-gutter-sm text-light-on-surface-variant">
+        <span
+          className="material-symbols-outlined text-[20px] text-light-primary animate-spin"
+          aria-hidden="true"
+        >
+          progress_activity
+        </span>
+        <span className="font-body text-body-sm">Loading view…</span>
+      </div>
+    </main>
+  );
+}
 
 const HASH_TO_ROUTE: Record<string, RouteId> = {
   '': 'dashboard',
@@ -473,6 +517,7 @@ export default function App() {
         demoMode={settings.demoMode}
       />
 
+      <Suspense fallback={<RouteLoadingFallback />}>
       {route === 'dashboard' && (
         <AuditRunsHistoryView
           batches={batches}
@@ -584,6 +629,7 @@ export default function App() {
           onNotify={notify}
         />
       )}
+      </Suspense>
 
       <Footer
         onOpenAbout={() => {

@@ -10,6 +10,15 @@ ReconAuditor AI is designed as a **client-side-only** application:
 - Audit logs and error handlers redact key patterns and mask saved previews (e.g., `AIza••••••••9X4k`), never storing raw credentials.
 - Exported CSV reports neutralize non-numeric spreadsheet formula prefixes.
 
+## Transitive Dependency Advisory Note
+
+`exceljs@4.4.0` currently carries two transitive advisories in upstream `npm` / `bun` audit scans:
+
+- **`unzipper@0.10.14` (High):** Node.js filesystem extraction Zip Slip path. ReconAuditor AI runs exclusively in the browser and loads uploaded `.xlsx` files via `workbook.xlsx.load(ArrayBuffer)` — `unzipper`'s filesystem extraction APIs are never invoked.
+- **`uuid@8.3.2` (Moderate):** Legacy transitive helper bundled by `exceljs`.
+
+Additional client-side upload guardrails enforce a **15 MB** file size cap, **50,000 rows × 100 columns** workbook limit, and reject legacy binary `.xls` files. Upstream `exceljs` updates are tracked via `.github/dependabot.yml`.
+
 ## Reporting a Vulnerability
 
 If you discover a security issue or privacy concern, please **do not** open a public issue with sensitive details. Report it privately via GitHub Security Advisories or directly to the maintainer:

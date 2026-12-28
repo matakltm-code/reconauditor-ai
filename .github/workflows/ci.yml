@@ -50,5 +50,8 @@ jobs:
       - name: Run unit tests
         run: npm test
 
+      - name: Run Vitest unit & component coverage
+        run: npm run test:coverage
+
       - name: Build production bundle
         run: npm run build
